@@ -590,32 +590,54 @@ function renderLoginPage(errorMessage = ""): Response {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Private Command Portal</title>
+  <title>JN AI — Cyber Vault 3D Portal</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-      background: radial-gradient(circle at top, #071912 0%, #020705 65%);
-      color: #DCECE4; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+      background: radial-gradient(circle at 50% 0%, #0A2E20 0%, #03100A 52%, #010503 100%);
+      color: #E6F4ED; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+      overflow: hidden; perspective: 1200px;
+    }
+    .grid-bg {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        linear-gradient(rgba(16,185,129,0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16,185,129,0.06) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(circle at 50% 45%, black 20%, transparent 78%);
+    }
+    .orb {
+      position: fixed; width: 460px; height: 460px; border-radius: 50%; filter: blur(110px);
+      pointer-events: none; z-index: 0; opacity: 0.22;
+      background: radial-gradient(circle, #10B981, transparent 70%);
+      top: -120px; right: -80px;
     }
     .box {
-      width: 100%; max-width: 400px; background: rgba(7, 19, 14, 0.92);
-      border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 14px; padding: 28px;
-      box-shadow: 0 0 32px rgba(16, 185, 129, 0.14);
+      position: relative; z-index: 2; width: 100%; max-width: 420px;
+      background: linear-gradient(155deg, rgba(11, 36, 25, 0.88), rgba(4, 16, 11, 0.94));
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 20px; padding: 30px;
+      box-shadow: 0 28px 65px rgba(0, 0, 0, 0.7), 0 0 42px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(52, 211, 153, 0.28);
+      transform: rotateX(2deg); transition: transform 0.25s ease, box-shadow 0.25s ease;
     }
-    .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #10B981; letter-spacing: 1px; margin-bottom: 6px; }
-    h1 { font-size: 22px; margin-bottom: 6px; }
-    p { font-size: 13px; color: #769B88; margin-bottom: 18px; line-height: 1.5; }
+    .box:hover { transform: rotateX(0deg) translateY(-3px); box-shadow: 0 32px 72px rgba(0,0,0,0.75), 0 0 54px rgba(16,185,129,0.24); }
+    .shield { width: 42px; height: 42px; margin-bottom: 14px; filter: drop-shadow(0 0 14px rgba(16,185,129,0.45)); }
+    .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #34D399; letter-spacing: 1.2px; margin-bottom: 6px; }
+    h1 { font-size: 24px; margin-bottom: 8px; letter-spacing: -0.3px; }
+    p { font-size: 13px; color: #8AB09B; margin-bottom: 20px; line-height: 1.55; }
     input {
-      width: 100%; padding: 11px 13px; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.32);
-      background: #020705; color: #DCECE4; font-size: 14px; margin-bottom: 12px; outline: none;
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.35);
+      background: rgba(2, 7, 5, 0.9); color: #E6F4ED; font-size: 14px; margin-bottom: 14px; outline: none;
     }
-    input:focus { border-color: #10B981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2); }
+    input:focus { border-color: #34D399; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2); }
     button {
-      width: 100%; padding: 11px; border-radius: 8px; border: none; background: #10B981;
+      width: 100%; padding: 12px; border-radius: 10px; border: none;
+      background: linear-gradient(135deg, #10B981, #34D399);
       color: #02110A; font-weight: 800; font-size: 14px; cursor: pointer;
+      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.32);
     }
-    button:hover { opacity: 0.92; }
+    button:hover { filter: brightness(1.06); transform: translateY(-1px); }
     .err {
       background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.45);
       color: #F87171; padding: 9px 11px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px;
@@ -623,13 +645,19 @@ function renderLoginPage(errorMessage = ""): Response {
   </style>
 </head>
 <body>
+  <div class="grid-bg"></div>
+  <div class="orb"></div>
   <form class="box" method="POST" action="/login">
-    <div class="kicker">// JN CYBER LABS · RESTRICTED</div>
+    <svg class="shield" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
+      <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="kicker">// JN CYBER LABS · CYBER VAULT 3D</div>
     <h1>JN AI Command Portal</h1>
-    <p>Private distribution vault, Cloud Fleet remote remediation console, and web security auditor. Enter your access password to continue.</p>
+    <p>Private distribution vault, isolated Cloud Fleet session console, and web security auditor. Enter your access password to start a private session.</p>
     ${errHtml}
     <input type="password" name="password" placeholder="Access password" required autofocus />
-    <button type="submit">Unlock Command Center</button>
+    <button type="submit">Unlock Private Session</button>
   </form>
 </body>
 </html>`;
@@ -679,38 +707,124 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Cloud Command Center</title>
+  <title>JN AI — Cyber Vault 3D Command Center</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-      background: radial-gradient(circle at top, #071912 0%, #020705 65%);
-      color: #DCECE4; min-height: 100vh; padding: 28px 20px 60px;
+      background: radial-gradient(circle at 72% 0%, #0A2E20 0%, #03100A 48%, #010503 100%);
+      color: #E6F4ED; min-height: 100vh; padding: 24px 20px 64px; overflow-x: hidden;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-    .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #10B981; letter-spacing: 1px; }
-    h1 { font-size: 24px; margin-top: 4px; }
+    .cyber-grid {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        linear-gradient(rgba(16,185,129,0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16,185,129,0.055) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(circle at 50% 25%, black 25%, transparent 82%);
+    }
+    .ambient-orb {
+      position: fixed; width: 520px; height: 520px; border-radius: 50%; filter: blur(120px);
+      pointer-events: none; z-index: 0; opacity: 0.18;
+    }
+    .ambient-orb.a { background: radial-gradient(circle, #10B981, transparent 70%); top: -160px; right: -80px; }
+    .ambient-orb.b { background: radial-gradient(circle, #22D3EE, transparent 70%); bottom: -180px; left: -100px; opacity: 0.12; }
+    .wrap { position: relative; z-index: 2; max-width: 1120px; margin: 0 auto; }
+    .top {
+      display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+      margin-bottom: 18px; padding: 14px 18px; border-radius: 16px;
+      background: rgba(6, 21, 14, 0.78); backdrop-filter: blur(18px);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(52, 211, 153, 0.18);
+    }
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    .brand-shield { width: 38px; height: 38px; filter: drop-shadow(0 0 12px rgba(16,185,129,0.45)); }
+    .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #34D399; letter-spacing: 1px; }
+    h1 { font-size: 21px; margin-top: 2px; letter-spacing: -0.3px; }
     .logout {
-      background: transparent; color: #F87171; border: 1px solid rgba(248,113,113,0.4);
-      padding: 8px 13px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+      background: rgba(248, 113, 113, 0.1); color: #F87171; border: 1px solid rgba(248,113,113,0.45);
+      padding: 8px 14px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 12.5px;
+      transition: all 0.16s ease;
     }
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; border-bottom: 1px solid rgba(16,185,129,0.2); padding-bottom: 12px; }
+    .logout:hover { background: rgba(248,113,113,0.2); transform: translateY(-1px); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
     .tab {
-      background: rgba(7, 19, 14, 0.85); color: #8AB09B; border: 1px solid rgba(16,185,129,0.25);
-      padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;
+      background: rgba(7, 22, 15, 0.8); backdrop-filter: blur(14px);
+      color: #8AB09B; border: 1px solid rgba(16,185,129,0.25);
+      padding: 10px 16px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 13px;
+      transition: all 0.18s ease;
     }
-    .tab.active { background: #10B981; color: #02110A; border-color: #10B981; }
+    .tab:hover { border-color: rgba(52,211,153,0.55); color: #E6F4ED; transform: translateY(-1px); }
+    .tab.active {
+      background: linear-gradient(135deg, #10B981, #34D399); color: #02110A; border-color: #34D399;
+      box-shadow: 0 8px 24px rgba(16,185,129,0.32);
+    }
     .panel { display: none; }
     .panel.active { display: block; }
+
+    /* Cyber Vault 3D Hero Stage */
+    .hero-3d {
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: center;
+      padding: 28px 30px; border-radius: 20px; margin-bottom: 20px;
+      background: linear-gradient(145deg, rgba(8, 28, 19, 0.84), rgba(3, 12, 8, 0.92));
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(16, 185, 129, 0.34);
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(52, 211, 153, 0.22);
+    }
+    @media (max-width: 860px) { .hero-3d { grid-template-columns: 1fr; } .vault-stage { display: none; } }
+    .hero-title { font-size: 30px; font-weight: 800; line-height: 1.15; letter-spacing: -0.5px; margin: 10px 0; }
+    .vault-stage {
+      perspective: 1100px; height: 240px; position: relative; display: flex; align-items: center; justify-content: center;
+    }
+    .vault-rig {
+      position: relative; width: 350px; height: 210px;
+      transform-style: preserve-3d;
+      transform: rotateX(9deg) rotateY(-16deg);
+      transition: transform 0.16s ease-out;
+    }
+    .v-card {
+      position: absolute; border-radius: 16px; padding: 18px 20px;
+      transform-style: preserve-3d;
+    }
+    .v-back {
+      inset: 0; transform: translate3d(28px, -22px, -40px);
+      background: rgba(5, 22, 18, 0.72); border: 1px solid rgba(34, 211, 238, 0.5);
+      box-shadow: 0 20px 44px rgba(0,0,0,0.55);
+    }
+    .v-front {
+      inset: 0; transform: translate3d(-10px, 10px, 24px);
+      background: linear-gradient(145deg, rgba(13, 51, 36, 0.92), rgba(4, 18, 12, 0.96));
+      border: 1.5px solid rgba(16, 185, 129, 0.72);
+      box-shadow: -14px 26px 50px rgba(0, 0, 0, 0.65), 0 0 36px rgba(16, 185, 129, 0.22), inset 0 1px 0 rgba(167, 243, 208, 0.28);
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .v-score { font-size: 40px; font-weight: 900; color: #34D399; letter-spacing: -1px; text-shadow: 0 0 22px rgba(52,211,153,0.45); }
+    .v-bar { height: 7px; border-radius: 99px; background: rgba(2,7,5,0.88); overflow: hidden; margin-top: 6px; }
+    .v-bar > span { display: block; height: 100%; width: 96%; background: linear-gradient(90deg, #10B981, #22D3EE); border-radius: 99px; }
+    .v-badge {
+      position: absolute; right: -12px; bottom: -14px; transform: translateZ(70px);
+      background: rgba(2, 11, 7, 0.96); border: 1.5px solid #34D399; border-radius: 11px;
+      padding: 7px 12px; font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; color: #34D399;
+      box-shadow: 0 14px 28px rgba(0,0,0,0.6), 0 0 22px rgba(16,185,129,0.4);
+    }
+
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
     .card {
-      background: rgba(7, 19, 14, 0.9); border: 1px solid rgba(16, 185, 129, 0.28);
-      border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 9px;
+      position: relative;
+      background: linear-gradient(155deg, rgba(9, 28, 19, 0.88), rgba(4, 15, 10, 0.94));
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 15px; padding: 20px; display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(52, 211, 153, 0.16);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
-    .plat { font-family: ui-monospace, monospace; font-size: 11px; color: #10B981; text-transform: uppercase; }
-    .title { font-size: 15px; font-weight: 700; }
-    .notes { font-size: 12.5px; color: #8AB09B; line-height: 1.45; }
+    .card.tilt-3d:hover {
+      border-color: rgba(52, 211, 153, 0.65);
+      box-shadow: 0 24px 52px rgba(0, 0, 0, 0.62), 0 0 28px rgba(16, 185, 129, 0.16);
+    }
+    .plat { font-family: ui-monospace, monospace; font-size: 11px; color: #34D399; text-transform: uppercase; letter-spacing: 0.7px; }
+    .title { font-size: 15.5px; font-weight: 700; }
+    .notes { font-size: 12.5px; color: #8AB09B; line-height: 1.5; }
     code { font-family: ui-monospace, monospace; font-size: 12px; color: #22D3EE; }
     .status { font-family: ui-monospace, monospace; font-size: 11.5px; }
     .status.ok { color: #34D399; }
@@ -718,27 +832,29 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     .hash { font-family: ui-monospace, monospace; font-size: 11px; color: #64748B; }
     .tip {
       background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.22);
-      border-radius: 8px; padding: 9px 10px; font-size: 11.5px; color: #9FC5B1; line-height: 1.45;
+      border-radius: 9px; padding: 9px 11px; font-size: 11.5px; color: #9FC5B1; line-height: 1.45;
     }
     .cmd {
-      margin-top: 6px; background: #020705; border: 1px solid rgba(34, 211, 238, 0.24);
-      border-radius: 6px; padding: 7px 9px; font-family: ui-monospace, monospace; font-size: 11px;
+      margin-top: 6px; background: rgba(2, 7, 5, 0.92); border: 1px solid rgba(34, 211, 238, 0.26);
+      border-radius: 7px; padding: 8px 10px; font-family: ui-monospace, monospace; font-size: 11px;
       color: #22D3EE; overflow-x: auto; user-select: all; white-space: pre-wrap; word-break: break-all;
     }
     .dl, .btn {
-      margin-top: auto; text-align: center; text-decoration: none; background: #10B981;
-      color: #02110A; font-weight: 800; padding: 10px 14px; border-radius: 8px; font-size: 13px;
+      margin-top: auto; text-align: center; text-decoration: none;
+      background: linear-gradient(135deg, #10B981, #34D399);
+      color: #02110A; font-weight: 800; padding: 10px 15px; border-radius: 9px; font-size: 13px;
       border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.26); transition: transform 0.14s ease, filter 0.14s ease;
     }
-    .btn.sec { background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16,185,129,0.35); margin-top: 0; }
-    .btn.danger { background: rgba(248, 113, 113, 0.12); color: #F87171; border: 1px solid rgba(248,113,113,0.35); margin-top: 0; }
-    .btn.sm { padding: 6px 10px; font-size: 12px; }
-    .dl.disabled { background: rgba(148, 163, 184, 0.14); color: #94A3B8; cursor: not-allowed; }
-    .enroll { margin-bottom: 18px; }
+    .dl:hover, .btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+    .btn.sec { background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16,185,129,0.38); margin-top: 0; box-shadow: none; }
+    .btn.danger { background: rgba(248, 113, 113, 0.12); color: #F87171; border: 1px solid rgba(248,113,113,0.38); margin-top: 0; box-shadow: none; }
+    .btn.sm { padding: 6px 11px; font-size: 12px; margin-top: 0; }
+    .dl.disabled { background: rgba(148, 163, 184, 0.14); color: #94A3B8; cursor: not-allowed; box-shadow: none; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     .inp {
-      flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(16,185,129,0.3);
-      background: #020705; color: #DCECE4; font-family: ui-monospace, monospace; font-size: 12.5px;
+      flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(16,185,129,0.32);
+      background: rgba(2, 7, 5, 0.92); color: #E6F4ED; font-family: ui-monospace, monospace; font-size: 12.5px;
     }
     .host-card { margin-bottom: 16px; }
     .host-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -746,67 +862,105 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       display: inline-block; padding: 3px 9px; border-radius: 999px; font-family: ui-monospace, monospace;
       font-size: 11px; font-weight: 700;
     }
-    .pill.online { background: rgba(16,185,129,0.2); color: #34D399; border: 1px solid rgba(16,185,129,0.45); }
+    .pill.online { background: rgba(16,185,129,0.2); color: #34D399; border: 1px solid rgba(16,185,129,0.5); }
     .pill.idle { background: rgba(148,163,184,0.16); color: #94A3B8; border: 1px solid rgba(148,163,184,0.3); }
     .pill.crit { background: rgba(248,113,113,0.18); color: #F87171; }
     .pill.high { background: rgba(251,146,60,0.18); color: #FB923C; }
     .pill.med { background: rgba(250,204,21,0.16); color: #FACC15; }
     .pill.low { background: rgba(34,211,238,0.16); color: #22D3EE; }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 10px 0; }
-    .kpi { background: #020705; border: 1px solid rgba(16,185,129,0.2); border-radius: 8px; padding: 10px; }
-    .kpi .lbl { font-size: 11px; color: #769B88; }
-    .kpi .val { font-size: 18px; font-weight: 800; color: #10B981; margin-top: 2px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 10px 0; }
+    .kpi {
+      background: rgba(2, 9, 6, 0.85); border: 1px solid rgba(16,185,129,0.25); border-radius: 10px; padding: 12px;
+      box-shadow: inset 0 1px 0 rgba(52,211,153,0.12);
+    }
+    .kpi .lbl { font-size: 11px; color: #7EA592; font-family: ui-monospace, monospace; }
+    .kpi .val { font-size: 20px; font-weight: 800; color: #34D399; margin-top: 3px; }
     .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
-    .box-inner { background: #020705; border: 1px solid rgba(16,185,129,0.18); border-radius: 9px; padding: 12px; }
-    .box-inner h3 { font-size: 12.5px; color: #10B981; font-family: ui-monospace, monospace; margin-bottom: 8px; text-transform: uppercase; }
+    .box-inner { background: rgba(2, 8, 5, 0.88); border: 1px solid rgba(16,185,129,0.2); border-radius: 11px; padding: 14px; }
+    .box-inner h3 { font-size: 12px; color: #34D399; font-family: ui-monospace, monospace; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.6px; }
     .item { padding: 8px 0; border-bottom: 1px solid rgba(16,185,129,0.12); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 12.5px; }
     .item:last-child { border-bottom: none; }
-    .muted { color: #769B88; font-size: 11.5px; }
+    .muted { color: #7EA592; font-size: 11.5px; }
     .toast {
-      position: fixed; bottom: 20px; right: 20px; background: #062116; border: 1px solid #10B981;
-      color: #DCECE4; padding: 10px 14px; border-radius: 9px; font-size: 12.5px; display: none; z-index: 99;
+      position: fixed; bottom: 20px; right: 20px; background: rgba(6, 33, 22, 0.95); backdrop-filter: blur(12px);
+      border: 1px solid #34D399; color: #E6F4ED; padding: 11px 15px; border-radius: 10px; font-size: 12.5px; display: none; z-index: 99;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.6);
     }
     .check-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(16,185,129,0.12); font-size: 12.5px; }
     .check-row:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
+  <div class="cyber-grid"></div>
+  <div class="ambient-orb a"></div>
+  <div class="ambient-orb b"></div>
   <div class="wrap">
     <div class="top">
-      <div>
-        <div class="kicker">// JN CYBER LABS · PRIVATE ISOLATED SESSION</div>
-        <h1>JN AI — Fleet, Remote Fixes &amp; Vault</h1>
+      <div class="brand-row">
+        <svg class="brand-shield" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
+          <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <div class="kicker">// JN CYBER LABS · CYBER VAULT 3D · PRIVATE SESSION</div>
+          <h1>JN AI — Command Center</h1>
+        </div>
       </div>
       <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
     </div>
 
     <div class="tabs">
-      <button class="tab active" data-tab="fleet">☁️ Cloud Fleet &amp; Remote Fixes</button>
-      <button class="tab" data-tab="downloads">⬇ Portable Downloads</button>
+      <button class="tab active" data-tab="fleet">☁️ Cloud Fleet 3D</button>
+      <button class="tab" data-tab="downloads">⬇ Portable Vault</button>
       <button class="tab" data-tab="webscan">🌐 Online Web Scanner</button>
     </div>
 
     <section id="tab-fleet" class="panel active">
-      <div class="card enroll">
-        <div class="plat">🔒 Private Isolated Session · Instant 1-Line Scan &amp; Connect</div>
-        <div class="notes">Only <strong>your current browser session</strong> can see machines connected with this 1-liner. Every user who logs in gets their own private room, and all scan records auto-wipe on <strong>Lock &amp; Wipe Session</strong> or after <strong>30 minutes</strong> of inactivity.</div>
-        <div class="row">
-          <button class="btn" type="button" onclick="copyOneLiner('mac')">🍎 Copy 1-Line Mac Scan &amp; Connect</button>
-          <button class="btn" type="button" onclick="copyOneLiner('win')">🪟 Copy 1-Line Windows Scan &amp; Connect</button>
-          <button class="btn sec" type="button" onclick="refreshFleet()">↻ Refresh Fleet</button>
-        </div>
-        <details style="margin-top:6px;">
-          <summary style="cursor:pointer; font-size:12px; color:#769B88;">Advanced: Manual Cloud Sync Key (if running JN AI from USB)</summary>
-          <div class="row" style="margin-top:8px;">
-            <input id="syncUrl" class="inp" type="text" readonly value="${originEscaped}" />
-            <input id="syncToken" class="inp" type="password" readonly value="${syncTokenEscaped}" placeholder="AGENT_SYNC_TOKEN not set" />
-            <button class="btn sec sm" type="button" onclick="toggleToken()">👁 Show</button>
-            <button class="btn sm" type="button" onclick="copyText('syncToken', 'Sync Key copied!')">📋 Copy Key</button>
+      <div class="hero-3d" id="hero3d">
+        <div>
+          <span class="pill online">🔒 PRIVATE ISOLATED SESSION · AUTO-WIPES IN 30M</span>
+          <div class="hero-title">Autonomous Cyber Vault &amp; Remote Endpoint Control</div>
+          <div class="notes" style="margin-bottom:14px;">Only <strong>your current browser session</strong> can see machines connected below. Click Copy, paste into Terminal (Mac) or PowerShell (Windows), and press Enter — no zip, no key pasting, no open firewall ports.</div>
+          <div class="row">
+            <button class="btn" type="button" onclick="copyOneLiner('mac')">🍎 Copy 1-Line Mac Scan &amp; Connect</button>
+            <button class="btn" type="button" onclick="copyOneLiner('win')">🪟 Copy 1-Line Windows Scan &amp; Connect</button>
+            <button class="btn sec" type="button" onclick="refreshFleet()">↻ Refresh</button>
           </div>
-        </details>
+          <details style="margin-top:12px;">
+            <summary style="cursor:pointer; font-size:12px; color:#7EA592;">Advanced: Manual Session Sync Key (if running JN AI from USB)</summary>
+            <div class="row" style="margin-top:8px;">
+              <input id="syncUrl" class="inp" type="text" readonly value="${originEscaped}" />
+              <input id="syncToken" class="inp" type="password" readonly value="${syncTokenEscaped}" />
+              <button class="btn sec sm" type="button" onclick="toggleToken()">👁 Show</button>
+              <button class="btn sm" type="button" onclick="copyText('syncToken', 'Private Session Sync Key copied!')">📋 Copy Key</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="vault-stage">
+          <div class="vault-rig" id="vaultRig">
+            <div class="v-card v-back">
+              <div class="kicker" style="color:#22D3EE;">// CLOUDFLARE EDGE · ZERO-TRUST</div>
+              <div style="font-weight:800; font-size:16px; margin-top:6px;">ai.jeannevesit.com</div>
+              <div class="muted" style="margin-top:4px;">HSTS · CSP · SPF · DMARC · KV TTL</div>
+            </div>
+            <div class="v-card v-front">
+              <div class="row" style="justify-content:space-between;">
+                <span class="pill online" id="heroNodeState">● READY</span>
+                <span class="muted" style="font-family:ui-monospace,monospace;" id="heroNodeName">PRIVATE VAULT</span>
+              </div>
+              <div>
+                <div class="v-score" id="heroNodeScore">100 / 100</div>
+                <div class="muted">Auto .reg Backup · DISM + SFC · Allowlist Fixes</div>
+                <div class="v-bar"><span id="heroNodeBar"></span></div>
+              </div>
+            </div>
+            <div class="v-badge">⚡ 1-CLICK ALLOWLIST FIX</div>
+          </div>
+        </div>
       </div>
 
-      <div id="fleetList"><div class="card"><div class="notes">Loading connected machines…</div></div></div>
+      <div id="fleetList"><div class="card"><div class="notes">Loading your private session…</div></div></div>
     </section>
 
     <section id="tab-downloads" class="panel">
@@ -925,6 +1079,19 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         if (!res.ok) throw new Error('Could not load fleet');
         const data = await res.json();
         const hosts = data.hosts || [];
+        if (hosts.length > 0) {
+          const top = hosts[0];
+          const sc = (top.report && typeof top.report.health_score === 'number') ? top.report.health_score : 100;
+          const online = (Date.now() - (top.last_seen_ms || 0)) < 4 * 60 * 1000;
+          const stEl = document.getElementById('heroNodeState');
+          const nmEl = document.getElementById('heroNodeName');
+          const scEl = document.getElementById('heroNodeScore');
+          const brEl = document.getElementById('heroNodeBar');
+          if (stEl) { stEl.textContent = online ? '● ONLINE' : '○ IDLE'; stEl.className = 'pill ' + (online ? 'online' : 'idle'); }
+          if (nmEl) nmEl.textContent = String(top.host || 'ENDPOINT').toUpperCase();
+          if (scEl) scEl.textContent = sc + ' / 100';
+          if (brEl) brEl.style.width = Math.max(8, Math.min(100, sc)) + '%';
+        }
         if (hosts.length === 0) {
           container.innerHTML = '<div class="card"><div class="title">No machines synced yet</div><div class="notes">Download <strong>JN AI</strong> from the Downloads tab, open it on a Windows PC or Mac, and paste your Cloud Sync Key in the sidebar to see live health metrics and trigger approved remote fixes here.</div></div>';
           return;
@@ -1102,6 +1269,23 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         removeHost(btn.dataset.rmHost);
       }
     });
+
+    // Interactive 3D Hero Rig Mouse Tilt + Live Host Telemetry Binding
+    const hero3d = document.getElementById('hero3d');
+    const vaultRig = document.getElementById('vaultRig');
+    if (hero3d && vaultRig) {
+      hero3d.addEventListener('mousemove', (e) => {
+        const rect = hero3d.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width - 0.5;
+        const ny = (e.clientY - rect.top) / rect.height - 0.5;
+        const rx = (9 - ny * 16).toFixed(2);
+        const ry = (-16 + nx * 24).toFixed(2);
+        vaultRig.style.transform = 'rotateX(' + rx + 'deg) rotateY(' + ry + 'deg)';
+      });
+      hero3d.addEventListener('mouseleave', () => {
+        vaultRig.style.transform = 'rotateX(9deg) rotateY(-16deg)';
+      });
+    }
 
     refreshFleet();
     setInterval(refreshFleet, 12000);
