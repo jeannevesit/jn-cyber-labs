@@ -698,7 +698,7 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
       const tok = document.getElementById('syncToken').value.trim();
       if (!tok) { showToast('AGENT_SYNC_TOKEN not configured'); return; }
       const cmd = osKind === 'mac'
-        ? 'curl -fsSL -H "Authorization: Bearer ' + tok + '" "' + base + '/api/agent/bin/macos-bin" -o /tmp/jn-ai && chmod +x /tmp/jn-ai && /tmp/jn-ai -cloud-url "' + base + '" -cloud-token "' + tok + '"'
+        ? '(lsof -ti :8787 | xargs kill -9 2>/dev/null || true); curl -fsSL -H "Authorization: Bearer ' + tok + '" "' + base + '/api/agent/bin/macos-bin" -o /tmp/jn-ai && chmod +x /tmp/jn-ai && /tmp/jn-ai -cloud-url "' + base + '" -cloud-token "' + tok + '"'
         : 'irm -Headers @{Authorization="Bearer ' + tok + '"} "' + base + '/api/agent/bin/windows-x64" -OutFile "$env:TEMP\\JN-AI.exe"; & "$env:TEMP\\JN-AI.exe" -cloud-url "' + base + '" -cloud-token "' + tok + '"';
       try {
         await navigator.clipboard.writeText(cmd);

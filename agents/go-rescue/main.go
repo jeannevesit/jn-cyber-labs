@@ -135,9 +135,6 @@ func main() {
 		os.Exit(0)
 	}()
 
-	addr := fmt.Sprintf("127.0.0.1:%d", *port)
-	url := "http://" + addr
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("/logo.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -433,11 +430,26 @@ func main() {
 		})
 	})
 
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[ERROR] Could not start on %s: %v\n", addr, err)
-		os.Exit(1)
+	var ln net.Listener
+	var err error
+	actualPort := *port
+	for tryPort := *port; tryPort < *port+20; tryPort++ {
+		ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", tryPort))
+		if err == nil {
+			actualPort = tryPort
+			break
+		}
 	}
+	if err != nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[ERROR] Could not start local console: %v\n", err)
+			os.Exit(1)
+		}
+		actualPort = ln.Addr().(*net.TCPAddr).Port
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", actualPort)
+	url := "http://" + addr
 
 	fmt.Printf("============================================================\n")
 	fmt.Printf("  JN AI — Portable Security, Cleanup & AI Suite\n")
