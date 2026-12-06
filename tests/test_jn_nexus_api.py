@@ -78,3 +78,29 @@ def test_full_platform_demo_correlates_all_nine_modules() -> None:
     report = client.get("/api/copilot/report")
     assert report.status_code == 200
     assert "# JN Nexus AI — Security Assessment Report" in report.text
+
+
+def test_project_findings_survive_store_reopen_and_stay_isolated(tmp_path, monkeypatch) -> None:
+    from jn_nexus.storage import ProjectStore
+
+    database = tmp_path / "nexus.sqlite3"
+    monkeypatch.setattr("jn_nexus.app.project_store", ProjectStore(database))
+    created = client.post("/api/projects", json={"name": " Capture review "})
+    assert created.status_code == 201
+    assert created.json()["name"] == "Capture review"
+    params = {"project_id": created.json()["id"]}
+
+    preview = client.get("/api/shark/sample", params={**params, "preview": "true"})
+    assert preview.status_code == 200
+    assert sum(flow["packets"] for flow in preview.json()["top_flows"]) == 4
+    assert client.get("/api/copilot/findings", params=params).json()["findings"] == []
+
+    assert client.get("/api/shark/sample", params=params).status_code == 200
+    monkeypatch.setattr("jn_nexus.app.project_store", ProjectStore(database))
+    assert created.json() in client.get("/api/projects").json()
+    assert client.get("/api/copilot/findings", params=params).json()["summary"]["total"] == 1
+    assert client.get("/api/copilot/findings").json()["summary"]["total"] == 0
+    assert client.get("/api/copilot/report", params={"project_id": 999}).status_code == 404
+
+    assert client.post("/api/copilot/clear", params=params).status_code == 200
+    assert client.get("/api/copilot/findings", params=params).json()["findings"] == []
