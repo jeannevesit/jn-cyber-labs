@@ -17,6 +17,7 @@ dependencies = [
     "rich>=13.7.0",
     "pydantic>=2.7.0",
     "python-dotenv>=1.0.1",
+    "httpx>=0.27.0",
 ]
 
 [project.optional-dependencies]
@@ -42,6 +43,7 @@ dev = [
 jn-shark = "jn_shark.cli:app"
 jn-forge = "jn_forge.cli:app"
 jn-nexus = "jn_nexus.cli:app"
+jn-sentinel = "jn_sentinel.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]

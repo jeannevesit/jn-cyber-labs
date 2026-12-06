@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints, ValidationError
 
 from jn_core.models import Finding
 from jn_nexus import __version__
@@ -26,14 +27,21 @@ from jn_nexus.auditors import (
     audit_password_policy,
 )
 from jn_nexus.copilot import (
-    EvidenceStore,
     answer_copilot_question,
     generate_markdown_report,
+    summarize_findings,
 )
+from jn_nexus.storage import ProjectStore
+from jn_nexus.windows_patches import MAX_REPORT_BYTES, TOOL_NAME, WindowsPatchReport
+from jn_sentinel.models import HostScanReport, RemediationAction
+from jn_sentinel.patcher import UnsafePatchActionError, execute_remediation
+from jn_sentinel.scanner import scan_local_host
 from jn_shark.parser import analyze_pcap
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PROGRESS_FILE = REPO_ROOT / "docs" / "progress.json"
+DATA_DIR = Path(os.environ.get("JN_NEXUS_DATA_DIR", REPO_ROOT / "data"))
+PROGRESS_TEMPLATE = REPO_ROOT / "docs" / "progress.json"
+PROGRESS_FILE = DATA_DIR / "progress.json"
 WALKTHROUGHS_DIR = REPO_ROOT / "docs" / "lessons" / "walkthroughs"
 MEDIA_DIR = REPO_ROOT / "labs" / "media"
 SAMPLE_PCAP = REPO_ROOT / "labs" / "traffic-lab" / "samples" / "lesson01-sample.pcap"
@@ -45,7 +53,32 @@ app = FastAPI(
     title="JN Nexus AI — Academy & Security Engineering Platform",
     version=__version__,
 )
-evidence_store = EvidenceStore()
+project_store = ProjectStore(DATA_DIR / "nexus.sqlite3")
+host_reports: dict[str, HostScanReport] = {}
+local_remediations: dict[str, RemediationAction] = {}
+
+
+def require_project(project_id: Annotated[int, Query(ge=1)] = 1) -> int:
+    if not project_store.exists(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project_id
+
+
+SelectedProject = Annotated[int, Depends(require_project)]
+
+
+class ProjectRequest(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+@app.get("/api/projects")
+def list_projects() -> list[dict]:
+    return project_store.list_projects()
+
+
+@app.post("/api/projects", status_code=201)
+def create_project(payload: ProjectRequest) -> dict:
+    return project_store.create_project(payload.name)
 
 
 class LessonToggleRequest(BaseModel):
@@ -68,19 +101,42 @@ class CopilotQuestionRequest(BaseModel):
     question: str
 
 
+class PatchActionRequest(BaseModel):
+    """Request to preview or apply a server-generated local remediation action."""
+
+    action_id: str
+    dry_run: bool = True
+
+
 def _load_progress() -> dict[str, Any]:
-    if not PROGRESS_FILE.exists():
+    path = PROGRESS_FILE if PROGRESS_FILE.exists() else PROGRESS_TEMPLATE
+    if not path.exists():
         raise HTTPException(status_code=404, detail="Progress file not found.")
-    return json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _save_progress(data: dict[str, Any]) -> None:
-    PROGRESS_FILE.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    PROGRESS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=PROGRESS_FILE.parent, delete=False
+    ) as progress:
+        path = Path(progress.name)
+        try:
+            progress.write(json.dumps(data, indent=2) + "\n")
+            progress.close()
+            path.replace(PROGRESS_FILE)
+        finally:
+            path.unlink(missing_ok=True)
 
 
-def _serialize_report(pcap_path: Path, limit: int = 200) -> dict[str, Any]:
+def _serialize_report(pcap_path: Path, limit: int, project: int | None) -> dict[str, Any]:
     report = analyze_pcap(pcap_path, limit=limit)
-    evidence_store.add_many("jn-shark", report.findings, replace_tool=True)
+    if project is not None:
+        project_store.replace(project, "jn-shark", report.findings)
+    flows = Counter(
+        (pkt.source, pkt.destination, pkt.protocol) for pkt in report.packets
+        if pkt.source != "N/A" and pkt.destination != "N/A"
+    )
     return {
         "filename": report.filename,
         "packet_count": len(report.packets),
@@ -88,6 +144,10 @@ def _serialize_report(pcap_path: Path, limit: int = 200) -> dict[str, Any]:
         "packet_limit": limit,
         "protocol_counts": dict(Counter(pkt.protocol for pkt in report.packets)),
         "finding_count": len(report.findings),
+        "top_flows": [
+            {"source": source, "destination": destination, "protocol": protocol, "packets": count}
+            for (source, destination, protocol), count in flows.most_common(5)
+        ],
         "hosts": report.hosts,
         "packets": [pkt.to_dict() for pkt in report.packets],
         "findings": [f.model_dump(mode="json") for f in report.findings],
@@ -169,16 +229,21 @@ def toggle_lesson(payload: LessonToggleRequest) -> dict[str, Any]:
 
 
 @app.get("/api/shark/sample")
-def analyze_sample_pcap(limit: Annotated[int, Query(ge=1, le=MAX_CAPTURE_PACKETS)] = 100) -> dict[str, Any]:
+def analyze_sample_pcap(
+    project: SelectedProject,
+    limit: Annotated[int, Query(ge=1, le=MAX_CAPTURE_PACKETS)] = 100,
+    preview: bool = False,
+) -> dict[str, Any]:
     """Analyze the bundled Lesson 01 sample PCAP using JN Shark."""
     if not SAMPLE_PCAP.exists():
         raise HTTPException(status_code=404, detail="Sample PCAP not found.")
-    return _serialize_report(SAMPLE_PCAP, limit=limit)
+    return _serialize_report(SAMPLE_PCAP, limit, None if preview else project)
 
 
 @app.post("/api/shark/upload")
 async def upload_and_analyze_pcap(
     file: Annotated[UploadFile, File(...)],
+    project: SelectedProject,
     limit: Annotated[int, Query(ge=1, le=MAX_CAPTURE_PACKETS)] = 200,
 ) -> dict[str, Any]:
     """Upload a lab PCAP/PCAPNG file and analyze it with JN Shark."""
@@ -199,7 +264,7 @@ async def upload_and_analyze_pcap(
         if not total:
             raise HTTPException(status_code=400, detail="Capture is empty.")
         try:
-            result = _serialize_report(tmp_path, limit=limit)
+            result = _serialize_report(tmp_path, limit, project)
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Unable to parse capture.") from exc
         result["filename"] = filename
@@ -210,6 +275,38 @@ async def upload_and_analyze_pcap(
         await file.close()
 
 
+@app.get("/api/windows-patches/collector")
+def download_windows_collector() -> FileResponse:
+    script = REPO_ROOT / "scripts" / "Collect-WindowsPatchReport.ps1"
+    return FileResponse(script, filename=script.name, media_type="application/octet-stream")
+
+
+@app.post("/api/windows-patches/import")
+def import_windows_patch_report(
+    file: Annotated[UploadFile, File(...)],
+    project: SelectedProject,
+) -> dict[str, Any]:
+    """Import the latest assessment for a Windows host in this project."""
+    try:
+        payload = file.file.read(MAX_REPORT_BYTES + 1)
+    finally:
+        file.file.close()
+    if len(payload) > MAX_REPORT_BYTES:
+        raise HTTPException(status_code=413, detail="Windows Update report exceeds 2 MiB.")
+    try:
+        report = WindowsPatchReport.model_validate_json(payload.decode("utf-8-sig"))
+    except (UnicodeError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid Windows Update report.") from exc
+
+    findings = report.findings()
+    project_store.replace(project, f"{TOOL_NAME}:{report.hostname.lower()}", findings)
+    return {
+        "hostname": report.hostname,
+        "applicable_updates": len(findings) - 1,
+        "collected_at": report.collected_at,
+    }
+
+
 @app.get("/api/suite/samples")
 def list_suite_samples() -> dict[str, Any]:
     """Return safe lab sample inputs for all defensive platform modules."""
@@ -217,74 +314,74 @@ def list_suite_samples() -> dict[str, Any]:
 
 
 @app.post("/api/suite/audit/{module_id}")
-def run_suite_audit(module_id: str, req: AuditRequest) -> dict[str, Any]:
+def run_suite_audit(module_id: str, req: AuditRequest, project: SelectedProject) -> dict[str, Any]:
     """Run one defensive auditor module on submitted local/static content."""
     try:
         tool_name, findings = _run_module_audit(module_id, req.content)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    evidence_store.add_many(tool_name, findings, replace_tool=True)
+    project_store.replace(project, tool_name, findings)
     return {
         "module": module_id,
         "tool": tool_name,
         "finding_count": len(findings),
         "findings": [f.model_dump(mode="json") for f in findings],
-        "store_summary": evidence_store.summary(),
+        "store_summary": summarize_findings(project_store.findings(project)),
     }
 
 
 @app.post("/api/suite/run-demo")
-def run_full_platform_demo() -> dict[str, Any]:
+def run_full_platform_demo(project: SelectedProject) -> dict[str, Any]:
     """Run all 9 defensive modules against built-in lab samples for end-to-end testing."""
     if SAMPLE_PCAP.exists():
-        _serialize_report(SAMPLE_PCAP, limit=100)
+        _serialize_report(SAMPLE_PCAP, 100, project)
 
     for module_id, meta in SAMPLE_INPUTS.items():
         tool_name, findings = _run_module_audit(module_id, meta["sample"])
-        evidence_store.add_many(tool_name, findings, replace_tool=True)
+        project_store.replace(project, tool_name, findings)
 
-    all_findings = evidence_store.list_findings()
+    all_findings = project_store.findings(project)
     return {
-        "summary": evidence_store.summary(),
+        "summary": summarize_findings(all_findings),
         "findings": [f.model_dump(mode="json") for f in all_findings],
         "copilot_brief": answer_copilot_question("summarize findings", all_findings),
     }
 
 
 @app.get("/api/copilot/findings")
-def get_copilot_findings() -> dict[str, Any]:
-    """Return all correlated findings currently stored in the session Evidence Store."""
-    findings = evidence_store.list_findings()
+def get_copilot_findings(project: SelectedProject) -> dict[str, Any]:
+    """Return all correlated findings currently stored in the selected project."""
+    findings = project_store.findings(project)
     return {
-        "summary": evidence_store.summary(),
+        "summary": summarize_findings(findings),
         "findings": [f.model_dump(mode="json") for f in findings],
     }
 
 
 @app.post("/api/copilot/ask")
-def ask_copilot(req: CopilotQuestionRequest) -> dict[str, Any]:
+def ask_copilot(req: CopilotQuestionRequest, project: SelectedProject) -> dict[str, Any]:
     """Ask the JN Nexus Copilot to correlate evidence or prioritize remediation."""
-    findings = evidence_store.list_findings()
+    findings = project_store.findings(project)
     answer = answer_copilot_question(req.question, findings)
     return {
         "question": req.question,
         "answer": answer,
-        "summary": evidence_store.summary(),
+        "summary": summarize_findings(findings),
     }
 
 
 @app.post("/api/copilot/clear")
-def clear_copilot_store() -> dict[str, Any]:
-    """Clear all findings from the session Evidence Store."""
-    evidence_store.clear()
-    return {"summary": evidence_store.summary(), "findings": []}
+def clear_copilot_store(project: SelectedProject) -> dict[str, Any]:
+    """Clear all findings from the selected project."""
+    project_store.clear(project)
+    return {"summary": summarize_findings(project_store.findings(project)), "findings": []}
 
 
 @app.get("/api/copilot/report", response_class=PlainTextResponse)
-def download_security_report() -> PlainTextResponse:
+def download_security_report(project: SelectedProject) -> PlainTextResponse:
     """Export correlated findings as a Markdown Security Assessment Report."""
-    markdown = generate_markdown_report(evidence_store.list_findings())
+    markdown = generate_markdown_report(project_store.findings(project))
     return PlainTextResponse(
         content=markdown,
         media_type="text/markdown",
@@ -315,3 +412,58 @@ def get_lesson_video(lesson_id: str) -> FileResponse:
     if not video_file.exists():
         raise HTTPException(status_code=404, detail="Lesson video not rendered yet.")
     return FileResponse(video_file, media_type="video/mp4", filename=video_file.name)
+
+
+@app.post("/api/sentinel/scan-local")
+def sentinel_scan_local(
+    project: SelectedProject,
+    check_cves: bool = True,
+) -> dict[str, Any]:
+    """Run JN Sentinel defensively on the local host and persist findings to the project."""
+    report = scan_local_host(check_cves=check_cves)
+    host_key = report.host.hostname.lower()
+    host_reports[host_key] = report
+    local_remediations.clear()
+    for action in report.remediations:
+        local_remediations[action.id] = action
+    project_store.replace(project, f"jn-sentinel:{host_key}", report.findings)
+    return report.model_dump(mode="json")
+
+
+@app.post("/api/sentinel/ingest")
+def sentinel_ingest_remote(
+    report: HostScanReport,
+    project: SelectedProject,
+) -> dict[str, Any]:
+    """Receive a HostScanReport pushed from a Windows, macOS, or Linux JN Sentinel agent."""
+    host_key = report.host.hostname.lower()
+    host_reports[host_key] = report
+    project_store.replace(project, f"jn-sentinel:{host_key}", report.findings)
+    return {
+        "status": "ingested",
+        "hostname": report.host.hostname,
+        "os": report.host.os_name,
+        "findings": len(report.findings),
+    }
+
+
+@app.get("/api/sentinel/hosts")
+def sentinel_list_hosts() -> list[dict[str, Any]]:
+    """List all scanned local and remote lab hosts."""
+    return [rep.model_dump(mode="json") for rep in host_reports.values()]
+
+
+@app.post("/api/sentinel/patch")
+def sentinel_patch_local(req: PatchActionRequest) -> dict[str, Any]:
+    """Dry-run or apply an allowlisted, server-generated local remediation action."""
+    action = local_remediations.get(req.action_id)
+    if action is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Action ID not found in latest local host scan. Run a local scan first.",
+        )
+    try:
+        result = execute_remediation(action, dry_run=req.dry_run)
+    except UnsafePatchActionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return result.model_dump(mode="json")
