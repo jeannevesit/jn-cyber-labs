@@ -93,3 +93,23 @@ def test_sentinel_ingest_remote_windows_server() -> None:
     hosts = client.get("/api/sentinel/hosts")
     assert hosts.status_code == 200
     assert any(h["host"]["hostname"] == "WIN-LAB-SRV01" for h in hosts.json())
+
+
+def test_sentinel_download_endpoints() -> None:
+    listing = client.get("/api/sentinel/downloads")
+    assert listing.status_code == 200
+    artifacts = {a["id"]: a for a in listing.json()["artifacts"]}
+    assert "windows-ps1" in artifacts
+    assert "universal-py" in artifacts
+    assert "windows-arm64-exe" in artifacts
+
+    ps1 = client.get("/api/sentinel/download/windows-ps1")
+    assert ps1.status_code == 200
+    assert b"JN Sentinel" in ps1.content
+
+    py_agent = client.get("/api/sentinel/download/universal-py")
+    assert py_agent.status_code == 200
+    assert b"OSV_BATCH_URL" in py_agent.content
+
+    missing = client.get("/api/sentinel/download/not-real")
+    assert missing.status_code == 404

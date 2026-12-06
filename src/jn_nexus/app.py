@@ -35,7 +35,7 @@ from jn_nexus.storage import ProjectStore
 from jn_nexus.windows_patches import MAX_REPORT_BYTES, TOOL_NAME, WindowsPatchReport
 from jn_sentinel.models import HostScanReport, RemediationAction
 from jn_sentinel.patcher import UnsafePatchActionError, execute_remediation
-from jn_sentinel.scanner import scan_local_host
+from jn_sentinel.scanner import collect_host_profile, scan_local_host
 from jn_shark.parser import analyze_pcap
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -467,3 +467,72 @@ def sentinel_patch_local(req: PatchActionRequest) -> dict[str, Any]:
     except UnsafePatchActionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return result.model_dump(mode="json")
+
+
+SENTINEL_ARTIFACTS: dict[str, tuple[str, Path, str]] = {
+    "windows-ps1": (
+        "Windows PowerShell Script (Zero Deps)",
+        REPO_ROOT / "scripts" / "agents" / "jn-sentinel-windows.ps1",
+        "jn-sentinel-windows.ps1",
+    ),
+    "universal-py": (
+        "Universal Python Agent (macOS / Windows / Linux + OSV.dev)",
+        REPO_ROOT / "scripts" / "agents" / "jn-sentinel-agent.py",
+        "jn-sentinel-agent.py",
+    ),
+    "macos-sh": (
+        "macOS One-Command Launcher",
+        REPO_ROOT / "scripts" / "agents" / "jn-sentinel-macos.sh",
+        "jn-sentinel-macos.sh",
+    ),
+    "macos-arm64": (
+        "macOS Apple Silicon Native Binary (Go)",
+        REPO_ROOT / "dist" / "agents" / "jn-sentinel-macos-arm64",
+        "jn-sentinel-macos-arm64",
+    ),
+    "windows-arm64-exe": (
+        "Windows ARM64 Native .exe (UTM Apple Silicon)",
+        REPO_ROOT / "dist" / "agents" / "jn-sentinel-windows-arm64.exe",
+        "jn-sentinel-windows-arm64.exe",
+    ),
+    "windows-amd64-exe": (
+        "Windows x64 Native .exe (Standard PC / Server)",
+        REPO_ROOT / "dist" / "agents" / "jn-sentinel-windows-amd64.exe",
+        "jn-sentinel-windows-amd64.exe",
+    ),
+}
+
+
+@app.get("/api/sentinel/downloads")
+def sentinel_list_downloads() -> dict[str, Any]:
+    """List downloadable standalone scripts and compiled Go executables."""
+    host = collect_host_profile()
+    items = []
+    for key, (label, path, filename) in SENTINEL_ARTIFACTS.items():
+        exists = path.exists()
+        items.append(
+            {
+                "id": key,
+                "label": label,
+                "filename": filename,
+                "available": exists,
+                "size_bytes": path.stat().st_size if exists else 0,
+                "url": f"/api/sentinel/download/{key}",
+            }
+        )
+    return {"server_ip": host.local_ip, "artifacts": items}
+
+
+@app.get("/api/sentinel/download/{artifact_id}")
+def sentinel_download_artifact(artifact_id: str) -> FileResponse:
+    """Download an allowlisted standalone agent script or compiled Go executable."""
+    entry = SENTINEL_ARTIFACTS.get(artifact_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown agent artifact.")
+    _, path, filename = entry
+    if not path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Artifact '{filename}' not built yet. Run 'bash agents/go-sentinel/build.sh'.",
+        )
+    return FileResponse(path, media_type="application/octet-stream", filename=filename)
