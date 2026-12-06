@@ -9,12 +9,12 @@
       "enabled": true
     }
   },
-  // Private R2 bucket storing JN-AI.exe, JN-AI-ARM64.exe, and JN-AI-macOS.zip.
-  // Create once: npx wrangler r2 bucket create jn-ai-releases
-  "r2_buckets": [
+  // Private Workers KV namespace storing JN-AI.exe, JN-AI-ARM64.exe, and JN-AI-macOS.zip
+  // (up to 25 MiB per artifact, 1 GB free storage on Cloudflare Free plan).
+  "kv_namespaces": [
     {
-      "binding": "RELEASES_BUCKET",
-      "bucket_name": "jn-ai-releases"
+      "binding": "RELEASES_KV",
+      "id": "80cce43e26524e2babbbab7304dd4c88"
     }
   ]
   // Optional custom domain (uncomment once zone is active in Cloudflare):
