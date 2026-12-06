@@ -1,4 +1,4 @@
-"""FastAPI backend for the JN Nexus AI local Academy & Lab Dashboard."""
+"""FastAPI backend for the JN Nexus AI local Academy & Security Platform Dashboard."""
 
 from __future__ import annotations
 
@@ -8,10 +8,27 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
+from jn_core.models import Finding
 from jn_nexus import __version__
+from jn_nexus.auditors import (
+    SAMPLE_INPUTS,
+    audit_cloud_posture,
+    audit_config_and_deps,
+    audit_dns_posture,
+    audit_http_headers,
+    audit_identity_policy,
+    audit_llm_guardrails,
+    audit_network_inventory,
+    audit_password_policy,
+)
+from jn_nexus.copilot import (
+    EvidenceStore,
+    answer_copilot_question,
+    generate_markdown_report,
+)
 from jn_shark.parser import analyze_pcap
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -22,9 +39,10 @@ SAMPLE_PCAP = REPO_ROOT / "labs" / "traffic-lab" / "samples" / "lesson01-sample.
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 
 app = FastAPI(
-    title="JN Nexus AI — Academy & Offensive Security Dashboard",
+    title="JN Nexus AI — Academy & Security Engineering Platform",
     version=__version__,
 )
+evidence_store = EvidenceStore()
 
 
 class LessonToggleRequest(BaseModel):
@@ -33,6 +51,18 @@ class LessonToggleRequest(BaseModel):
     module_id: str
     lesson_id: str
     done: bool
+
+
+class AuditRequest(BaseModel):
+    """Static text/JSON input submitted to a defensive auditor module."""
+
+    content: str
+
+
+class CopilotQuestionRequest(BaseModel):
+    """Analyst question sent to the JN Nexus Copilot."""
+
+    question: str
 
 
 def _load_progress() -> dict[str, Any]:
@@ -47,6 +77,7 @@ def _save_progress(data: dict[str, Any]) -> None:
 
 def _serialize_report(pcap_path: Path, limit: int = 200) -> dict[str, Any]:
     report = analyze_pcap(pcap_path, limit=limit)
+    evidence_store.add_many("jn-shark", report.findings, replace_tool=True)
     return {
         "filename": report.filename,
         "packet_count": len(report.packets),
@@ -56,6 +87,30 @@ def _serialize_report(pcap_path: Path, limit: int = 200) -> dict[str, Any]:
         "packets": [pkt.to_dict() for pkt in report.packets],
         "findings": [f.model_dump(mode="json") for f in report.findings],
     }
+
+
+def _run_module_audit(module_id: str, content: str) -> tuple[str, list[Finding]]:
+    if module_id == "radar":
+        return "jn-radar", audit_network_inventory(content)
+    if module_id == "spectre":
+        return "jn-spectre", audit_dns_posture(content)
+    if module_id == "sentinel":
+        return "jn-sentinel", audit_config_and_deps(content)
+    if module_id == "proxy":
+        return "jn-proxy", audit_http_headers(content)
+    if module_id == "hydra":
+        return "jn-hydra", audit_identity_policy(content)
+    if module_id == "cipher":
+        try:
+            payload = json.loads(content)
+        except ValueError as exc:
+            raise ValueError(f"Expected JSON object with sample_password/hash_sample: {exc}") from exc
+        return "jn-cipher", audit_password_policy(payload)
+    if module_id == "nimbus":
+        return "jn-nimbus", audit_cloud_posture(content)
+    if module_id == "cortex":
+        return "jn-cortex", audit_llm_guardrails(content)
+    raise HTTPException(status_code=404, detail=f"Unknown module '{module_id}'.")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -139,6 +194,88 @@ async def upload_and_analyze_pcap(
         raise HTTPException(status_code=400, detail=f"Failed to parse PCAP: {exc}") from exc
     finally:
         tmp_path.unlink(missing_ok=True)
+
+
+@app.get("/api/suite/samples")
+def list_suite_samples() -> dict[str, Any]:
+    """Return safe lab sample inputs for all defensive platform modules."""
+    return SAMPLE_INPUTS
+
+
+@app.post("/api/suite/audit/{module_id}")
+def run_suite_audit(module_id: str, req: AuditRequest) -> dict[str, Any]:
+    """Run one defensive auditor module on submitted local/static content."""
+    try:
+        tool_name, findings = _run_module_audit(module_id, req.content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    evidence_store.add_many(tool_name, findings, replace_tool=True)
+    return {
+        "module": module_id,
+        "tool": tool_name,
+        "finding_count": len(findings),
+        "findings": [f.model_dump(mode="json") for f in findings],
+        "store_summary": evidence_store.summary(),
+    }
+
+
+@app.post("/api/suite/run-demo")
+def run_full_platform_demo() -> dict[str, Any]:
+    """Run all 9 defensive modules against built-in lab samples for end-to-end testing."""
+    if SAMPLE_PCAP.exists():
+        _serialize_report(SAMPLE_PCAP, limit=100)
+
+    for module_id, meta in SAMPLE_INPUTS.items():
+        tool_name, findings = _run_module_audit(module_id, meta["sample"])
+        evidence_store.add_many(tool_name, findings, replace_tool=True)
+
+    all_findings = evidence_store.list_findings()
+    return {
+        "summary": evidence_store.summary(),
+        "findings": [f.model_dump(mode="json") for f in all_findings],
+        "copilot_brief": answer_copilot_question("summarize findings", all_findings),
+    }
+
+
+@app.get("/api/copilot/findings")
+def get_copilot_findings() -> dict[str, Any]:
+    """Return all correlated findings currently stored in the session Evidence Store."""
+    findings = evidence_store.list_findings()
+    return {
+        "summary": evidence_store.summary(),
+        "findings": [f.model_dump(mode="json") for f in findings],
+    }
+
+
+@app.post("/api/copilot/ask")
+def ask_copilot(req: CopilotQuestionRequest) -> dict[str, Any]:
+    """Ask the JN Nexus Copilot to correlate evidence or prioritize remediation."""
+    findings = evidence_store.list_findings()
+    answer = answer_copilot_question(req.question, findings)
+    return {
+        "question": req.question,
+        "answer": answer,
+        "summary": evidence_store.summary(),
+    }
+
+
+@app.post("/api/copilot/clear")
+def clear_copilot_store() -> dict[str, Any]:
+    """Clear all findings from the session Evidence Store."""
+    evidence_store.clear()
+    return {"summary": evidence_store.summary(), "findings": []}
+
+
+@app.get("/api/copilot/report", response_class=PlainTextResponse)
+def download_security_report() -> PlainTextResponse:
+    """Export correlated findings as a Markdown Security Assessment Report."""
+    markdown = generate_markdown_report(evidence_store.list_findings())
+    return PlainTextResponse(
+        content=markdown,
+        media_type="text/markdown",
+        headers={"Content-Disposition": 'attachment; filename="jn-nexus-security-report.md"'},
+    )
 
 
 @app.get("/api/lessons")

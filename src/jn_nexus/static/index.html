@@ -328,6 +328,89 @@
       background: #000;
       margin-top: 10px;
     }
+
+    /* JN Nexus OS 3x3 Platform Grid */
+    .nexus-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) { .nexus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .nexus-grid { grid-template-columns: 1fr; } }
+    .nexus-tile {
+      background: var(--graphite);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: left;
+      color: var(--ice);
+    }
+    .nexus-tile:hover, .nexus-tile.selected {
+      border-color: var(--cyan);
+      background: var(--graphite-hover);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25);
+    }
+    .tile-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .tile-name { font-size: 16px; font-weight: 700; color: var(--ice); }
+    .tile-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .tile-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+    }
+    .tile-count.has-findings { background: var(--amber-dim); color: var(--amber); }
+
+    textarea.audit-input {
+      width: 100%;
+      min-height: 150px;
+      background: #060B15;
+      color: var(--ice);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      resize: vertical;
+      margin: 10px 0;
+    }
+    .copilot-bar {
+      background: linear-gradient(135deg, #0D1A2B, #131E2E);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    .copilot-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .copilot-input {
+      flex: 1;
+      min-width: 220px;
+      background: #060B15;
+      color: var(--ice);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .copilot-answer {
+      margin-top: 12px;
+      padding: 12px 14px;
+      background: rgba(6, 11, 21, 0.75);
+      border-left: 3px solid var(--cyan);
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .sev-critical { color: var(--red); font-weight: 700; }
+    .sev-high { color: #FB923C; font-weight: 700; }
+    .sev-medium { color: var(--amber); font-weight: 700; }
+    .sev-low { color: var(--cyan); font-weight: 700; }
     .hidden { display: none; }
   </style>
 </head>
@@ -341,7 +424,8 @@
       </div>
     </div>
     <nav>
-      <button class="nav-btn active" data-tab="academy">Academy & Progress</button>
+      <button class="nav-btn active" data-tab="nexus">JN Nexus OS · Platform</button>
+      <button class="nav-btn" data-tab="academy">Academy & Progress</button>
       <button class="nav-btn" data-tab="player">Lesson Player & Video</button>
       <button class="nav-btn" data-tab="shark">JN Shark · PCAP Analyzer</button>
     </nav>
@@ -353,8 +437,93 @@
   </aside>
 
   <main>
+    <!-- JN NEXUS OS PLATFORM TAB -->
+    <section id="tab-nexus">
+      <div class="header">
+        <div>
+          <h1>JN NEXUS AI — Unified Security Platform</h1>
+          <p>9 modular defensive auditors + correlated Evidence Store + Copilot & Markdown reporting (local lab & static analysis)</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-primary" id="btn-run-all-demo">▶ Run All 9 Modules (Lab Demo)</button>
+          <a class="filter-btn" href="/api/copilot/report" style="text-decoration:none;">⬇ Export Report (.md)</a>
+          <button class="filter-btn" id="btn-clear-store">Clear Findings</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Active Modules</div>
+          <div class="kpi-value">9</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Findings</div>
+          <div class="kpi-value amber" id="nx-total">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Critical / High</div>
+          <div class="kpi-value" style="color:var(--red);" id="nx-crit-high">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Medium / Low</div>
+          <div class="kpi-value green" id="nx-med-low">0</div>
+        </div>
+      </div>
+
+      <div class="nexus-grid" id="nexus-grid">
+        <button class="nexus-tile" data-mod="shark"><div class="tile-head"><span class="tile-name">JN Shark</span><span class="tile-count" id="cnt-jn-shark">0</span></div><div class="tile-sub">Packet Analysis (PCAP)</div></button>
+        <button class="nexus-tile selected" data-mod="radar"><div class="tile-head"><span class="tile-name">JN Radar</span><span class="tile-count" id="cnt-jn-radar">0</span></div><div class="tile-sub">Network Exposure Inventory</div></button>
+        <button class="nexus-tile" data-mod="spectre"><div class="tile-head"><span class="tile-name">JN Spectre</span><span class="tile-count" id="cnt-jn-spectre">0</span></div><div class="tile-sub">DNS & Email Posture</div></button>
+        <button class="nexus-tile" data-mod="sentinel"><div class="tile-head"><span class="tile-name">JN Sentinel</span><span class="tile-count" id="cnt-jn-sentinel">0</span></div><div class="tile-sub">Config & Secret Auditor</div></button>
+        <button class="nexus-tile" data-mod="proxy"><div class="tile-head"><span class="tile-name">JN Proxy</span><span class="tile-count" id="cnt-jn-proxy">0</span></div><div class="tile-sub">OWASP HTTP Headers</div></button>
+        <button class="nexus-tile" data-mod="hydra"><div class="tile-head"><span class="tile-name">JN Hydra</span><span class="tile-count" id="cnt-jn-hydra">0</span></div><div class="tile-sub">Active Directory & IAM</div></button>
+        <button class="nexus-tile" data-mod="cipher"><div class="tile-head"><span class="tile-name">JN Cipher</span><span class="tile-count" id="cnt-jn-cipher">0</span></div><div class="tile-sub">Password & Hash Policy</div></button>
+        <button class="nexus-tile" data-mod="nimbus"><div class="tile-head"><span class="tile-name">JN Nimbus</span><span class="tile-count" id="cnt-jn-nimbus">0</span></div><div class="tile-sub">Cloud Security (GCP CSPM)</div></button>
+        <button class="nexus-tile" data-mod="cortex"><div class="tile-head"><span class="tile-name">JN Cortex</span><span class="tile-count" id="cnt-jn-cortex">0</span></div><div class="tile-sub">LLM Guardrail Security</div></button>
+      </div>
+
+      <div class="copilot-bar">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <div style="font-size:15px; font-weight:700; color:var(--cyan);">JN Nexus Copilot</div>
+            <div style="font-size:12.5px; color:var(--muted);">Analyze findings, prioritize remediations, correlate evidence, and generate Markdown security reports.</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="filter-btn copilot-quick" data-q="What should I remediate first?">Top Priorities</button>
+            <button class="filter-btn copilot-quick" data-q="Show critical and high findings">Critical / High</button>
+            <button class="filter-btn copilot-quick" data-q="Summarize all findings">Summary</button>
+          </div>
+        </div>
+        <div class="copilot-row">
+          <input class="copilot-input" id="copilot-question" placeholder="Ask your security copilot (e.g. 'What should I remediate first?')..." />
+          <button class="btn-primary" id="btn-ask-copilot">Ask Copilot</button>
+        </div>
+        <div class="copilot-answer" id="copilot-answer">Click "Run All 9 Modules (Lab Demo)" or select any module card above to run a defensive audit and correlate findings here.</div>
+      </div>
+
+      <div class="card" id="module-workbench">
+        <div class="toolbar" style="margin-bottom:6px;">
+          <div>
+            <div class="section-title" style="margin:0;" id="wb-title">JN Radar — Network Exposure Inventory</div>
+            <p style="font-size:12px; color:var(--muted); margin-top:3px;" id="wb-subtitle">Paste lab inventory or click "Load Lab Example" and run the static defensive auditor.</p>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="filter-btn" id="btn-wb-sample">Load Lab Example</button>
+            <button class="btn-primary" id="btn-wb-run">Run Module Audit</button>
+          </div>
+        </div>
+        <textarea class="audit-input" id="wb-input"></textarea>
+        <div id="wb-results"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">Correlated Evidence Store (All Modules)</div>
+        <div id="nx-findings-list"><p style="color:var(--muted); font-size:13px;">No findings yet.</p></div>
+      </div>
+    </section>
+
     <!-- ACADEMY TAB -->
-    <section id="tab-academy">
+    <section id="tab-academy" class="hidden">
       <div class="header">
         <div>
           <h1>JN AI Pentester Academy</h1>
@@ -542,6 +711,7 @@
         document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const tab = btn.dataset.tab;
+        document.getElementById("tab-nexus").classList.toggle("hidden", tab !== "nexus");
         document.getElementById("tab-academy").classList.toggle("hidden", tab !== "academy");
         document.getElementById("tab-player").classList.toggle("hidden", tab !== "player");
         document.getElementById("tab-shark").classList.toggle("hidden", tab !== "shark");
@@ -701,6 +871,11 @@
 
     async function loadLessons() {
       const res = await fetch("/api/lessons");
+      if (!res.ok) {
+        document.getElementById("step-why").textContent =
+          "Backend endpoint /api/lessons returned " + res.status + ". Restart the server with 'jn-nexus serve --reload' and refresh.";
+        return;
+      }
       const lessons = await res.json();
       if (!lessons.length) return;
       currentLesson = lessons[0];
@@ -783,6 +958,137 @@
       });
     });
 
+    let suiteSamples = {};
+    let selectedMod = "radar";
+
+    async function loadSuiteSamples() {
+      const res = await fetch("/api/suite/samples");
+      if (!res.ok) return;
+      suiteSamples = await res.json();
+      selectNexusModule("radar");
+      await refreshCopilotStore();
+    }
+
+    function selectNexusModule(modId) {
+      if (modId === "shark") {
+        document.querySelector('.nav-btn[data-tab="shark"]').click();
+        return;
+      }
+      selectedMod = modId;
+      document.querySelectorAll(".nexus-tile").forEach((t) => {
+        t.classList.toggle("selected", t.dataset.mod === modId);
+      });
+      const meta = suiteSamples[modId];
+      if (!meta) return;
+      document.getElementById("wb-title").textContent = `${meta.name} — ${meta.subtitle}`;
+      document.getElementById("wb-input").value = meta.sample;
+      document.getElementById("wb-results").innerHTML = "";
+    }
+
+    function renderFindingsHtml(findings) {
+      if (!findings.length) {
+        return `<p style="color:var(--green); font-size:13px; margin-top:8px;">✓ No issues detected in the submitted input.</p>`;
+      }
+      return findings.map((f) => {
+        const sev = String(f.severity || "info").toLowerCase();
+        return `
+          <div class="finding-box">
+            <div class="finding-title"><span class="sev-${escapeHtml(sev)}">[${escapeHtml(sev.toUpperCase())}]</span> ${escapeHtml(f.title)}</div>
+            <div class="finding-meta">${escapeHtml(f.tool)}${f.destination ? " · " + escapeHtml(f.destination) : ""}</div>
+            <div class="finding-desc">${escapeHtml(f.description)}<br/><strong>Recommendation:</strong> ${escapeHtml(f.recommendation || "")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function refreshCopilotStore() {
+      const res = await fetch("/api/copilot/findings");
+      if (!res.ok) return;
+      const data = await res.json();
+      updateStoreUI(data.summary, data.findings);
+    }
+
+    function updateStoreUI(summary, findings) {
+      document.getElementById("nx-total").textContent = summary.total || 0;
+      document.getElementById("nx-crit-high").textContent = (summary.critical || 0) + (summary.high || 0);
+      document.getElementById("nx-med-low").textContent = (summary.medium || 0) + (summary.low || 0);
+
+      const perTool = {};
+      findings.forEach((f) => { perTool[f.tool] = (perTool[f.tool] || 0) + 1; });
+      ["jn-shark","jn-radar","jn-spectre","jn-sentinel","jn-proxy","jn-hydra","jn-cipher","jn-nimbus","jn-cortex"].forEach((t) => {
+        const el = document.getElementById(`cnt-${t}`);
+        if (!el) return;
+        const n = perTool[t] || 0;
+        el.textContent = n;
+        el.classList.toggle("has-findings", n > 0);
+      });
+
+      const listEl = document.getElementById("nx-findings-list");
+      listEl.innerHTML = findings.length
+        ? renderFindingsHtml(findings)
+        : `<p style="color:var(--muted); font-size:13px;">No findings recorded yet. Run any module above or click "Run All 9 Modules (Lab Demo)".</p>`;
+    }
+
+    document.querySelectorAll(".nexus-tile").forEach((tile) => {
+      tile.addEventListener("click", () => selectNexusModule(tile.dataset.mod));
+    });
+    document.getElementById("btn-wb-sample").addEventListener("click", () => {
+      if (suiteSamples[selectedMod]) {
+        document.getElementById("wb-input").value = suiteSamples[selectedMod].sample;
+      }
+    });
+    document.getElementById("btn-wb-run").addEventListener("click", async () => {
+      const content = document.getElementById("wb-input").value;
+      const res = await fetch(`/api/suite/audit/${selectedMod}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("wb-results").innerHTML = `<p style="color:var(--red); font-size:13px;">${escapeHtml(data.detail || "Audit error")}</p>`;
+        return;
+      }
+      document.getElementById("wb-results").innerHTML = renderFindingsHtml(data.findings);
+      await refreshCopilotStore();
+    });
+    document.getElementById("btn-run-all-demo").addEventListener("click", async () => {
+      const res = await fetch("/api/suite/run-demo", { method: "POST" });
+      if (!res.ok) return;
+      const data = await res.json();
+      updateStoreUI(data.summary, data.findings);
+      document.getElementById("copilot-answer").textContent = data.copilot_brief;
+    });
+    document.getElementById("btn-clear-store").addEventListener("click", async () => {
+      const res = await fetch("/api/copilot/clear", { method: "POST" });
+      if (!res.ok) return;
+      const data = await res.json();
+      updateStoreUI(data.summary, data.findings);
+      document.getElementById("wb-results").innerHTML = "";
+      document.getElementById("copilot-answer").textContent = "Evidence Store cleared.";
+    });
+    async function askCopilotQuery(q) {
+      if (!q.trim()) return;
+      const res = await fetch("/api/copilot/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("copilot-answer").textContent = data.answer;
+    }
+    document.getElementById("btn-ask-copilot").addEventListener("click", () => {
+      askCopilotQuery(document.getElementById("copilot-question").value);
+    });
+    document.querySelectorAll(".copilot-quick").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("copilot-question").value = btn.dataset.q;
+        askCopilotQuery(btn.dataset.q);
+      });
+    });
+
+    loadSuiteSamples();
     loadProgress();
     loadLessons();
     loadSamplePcap();
