@@ -408,11 +408,13 @@
               <input type="checkbox" id="chk-web-search" checked /> 🌐 Web Search
             </label>
             <select id="ai-mode">
-              <option value="auto">Auto (Best Available)</option>
-              <option value="local_llm">USB Portable AI (Offline)</option>
-              <option value="gemini">Gemini 2.5 Flash (Cloud)</option>
+              <option value="auto">Auto (Key → USB Offline AI)</option>
+              <option value="local_llm">USB Portable AI (Offline Qwen3.5)</option>
+              <option value="gemini">Google Gemini 2.5 Flash (Cloud)</option>
+              <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
+              <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
             </select>
-            <input type="password" id="gemini-key" placeholder="Optional Gemini Key" style="width:170px;" />
+            <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:210px;" />
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
         </div>
@@ -816,7 +818,7 @@
             history: chatHistory,
             web_search: document.getElementById("chk-web-search").checked,
             mode: document.getElementById("ai-mode").value,
-            gemini_key: document.getElementById("gemini-key").value.trim(),
+            api_key: document.getElementById("api-key").value.trim(),
             attachment: attCopy,
           }),
         });

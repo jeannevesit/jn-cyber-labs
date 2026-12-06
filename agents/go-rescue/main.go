@@ -211,14 +211,84 @@ func main() {
 		stateMu.RUnlock()
 		sysCtx := buildSystemContext(rep)
 
-		if (req.Mode == "gemini" || (req.Mode == "auto" && req.GeminiKey != "")) && req.GeminiKey != "" {
-			if ans, err := askGeminiMultimodal(r.Context(), req.GeminiKey, sysCtx, req); err == nil {
-				writeJSON(w, 200, map[string]string{"provider": "Gemini 2.5 Flash (Multimodal Cloud)", "answer": ans})
-				return
+		apiKey := strings.TrimSpace(req.APIKey)
+		if apiKey == "" {
+			apiKey = strings.TrimSpace(req.GeminiKey)
+		}
+
+		// Auto-detect cloud provider from API key prefix when mode == "auto"
+		effectiveMode := req.Mode
+		if effectiveMode == "auto" && apiKey != "" {
+			switch {
+			case strings.HasPrefix(apiKey, "sk-ant-"):
+				effectiveMode = "claude"
+			case strings.HasPrefix(apiKey, "sk-"):
+				effectiveMode = "openai"
+			default:
+				effectiveMode = "gemini"
 			}
 		}
 
-		if req.Mode == "local_llm" || req.Mode == "auto" {
+		switch effectiveMode {
+		case "gemini":
+			if apiKey == "" {
+				writeJSON(w, 200, map[string]string{
+					"provider": "Gemini Setup Required",
+					"answer":   "Please paste your Google Gemini API key (AIza...) in the API Key field above (stored in browser memory only, never saved to the USB), or switch to 'USB Portable AI (Offline)'.",
+				})
+				return
+			}
+			ans, err := askGeminiMultimodal(r.Context(), apiKey, sysCtx, req)
+			if err != nil {
+				writeJSON(w, 200, map[string]string{
+					"provider": "Gemini Cloud Error",
+					"answer":   fmt.Sprintf("Could not reach Gemini API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+				})
+				return
+			}
+			writeJSON(w, 200, map[string]string{"provider": "Google Gemini 2.5 Flash (Cloud)", "answer": ans})
+			return
+
+		case "openai":
+			if apiKey == "" {
+				writeJSON(w, 200, map[string]string{
+					"provider": "OpenAI Setup Required",
+					"answer":   "Please paste your OpenAI ChatGPT API key (sk-...) in the API Key field above (browser memory only), or switch to 'USB Portable AI (Offline)'.",
+				})
+				return
+			}
+			ans, err := askOpenAICloud(r.Context(), apiKey, sysCtx, req)
+			if err != nil {
+				writeJSON(w, 200, map[string]string{
+					"provider": "OpenAI Cloud Error",
+					"answer":   fmt.Sprintf("Could not reach OpenAI API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+				})
+				return
+			}
+			writeJSON(w, 200, map[string]string{"provider": "OpenAI GPT-4o Mini (Cloud)", "answer": ans})
+			return
+
+		case "claude":
+			if apiKey == "" {
+				writeJSON(w, 200, map[string]string{
+					"provider": "Claude Setup Required",
+					"answer":   "Please paste your Anthropic Claude API key (sk-ant-...) in the API Key field above (browser memory only), or switch to 'USB Portable AI (Offline)'.",
+				})
+				return
+			}
+			ans, err := askClaudeCloud(r.Context(), apiKey, sysCtx, req)
+			if err != nil {
+				writeJSON(w, 200, map[string]string{
+					"provider": "Claude Cloud Error",
+					"answer":   fmt.Sprintf("Could not reach Anthropic Claude API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+				})
+				return
+			}
+			writeJSON(w, 200, map[string]string{"provider": "Anthropic Claude Sonnet (Cloud)", "answer": ans})
+			return
+		}
+
+		if effectiveMode == "local_llm" || effectiveMode == "auto" {
 			localURL := req.LocalURL
 			model := req.Model
 			if localURL == "" {
@@ -246,7 +316,8 @@ func main() {
 				}
 			}
 			if localURL != "" {
-				if ans, err := askLocalOpenAICompat(r.Context(), localURL, model, sysCtx, req); err == nil {
+				ans, err := askLocalOpenAICompat(r.Context(), localURL, model, sysCtx, req)
+				if err == nil {
 					provider := "USB Portable AI (100% Offline)"
 					if strings.Contains(localURL, "11434") {
 						provider = "Ollama (Local)"
@@ -256,6 +327,11 @@ func main() {
 					writeJSON(w, 200, map[string]string{"provider": provider, "answer": ans})
 					return
 				}
+				writeJSON(w, 200, map[string]string{
+					"provider": "USB Portable AI Error",
+					"answer":   fmt.Sprintf("Local LLM error: %v", err),
+				})
+				return
 			}
 		}
 

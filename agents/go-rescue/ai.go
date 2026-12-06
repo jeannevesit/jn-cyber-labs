@@ -33,9 +33,10 @@ type ChatTurn struct {
 type ChatRequest struct {
 	Question   string          `json:"question"`
 	History    []ChatTurn      `json:"history,omitempty"`
-	Mode       string          `json:"mode"` // auto | offline | local_llm | gemini
+	Mode       string          `json:"mode"` // auto | local_llm | gemini | openai | claude
 	WebSearch  bool            `json:"web_search"`
-	GeminiKey  string          `json:"gemini_key"`
+	APIKey     string          `json:"api_key"`
+	GeminiKey  string          `json:"gemini_key"` // backwards-compatible alias
 	LocalURL   string          `json:"local_url"`
 	Model      string          `json:"model"`
 	Attachment *ChatAttachment `json:"attachment,omitempty"`
@@ -495,7 +496,7 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("Gemini HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("Gemini API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var parsed struct {
 		Candidates []struct {
@@ -512,17 +513,180 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 	return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), nil
 }
 
+func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
+	today := time.Now().Format("2006-01-02")
+	systemMsg := fmt.Sprintf(
+		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
+		today, sysCtx,
+	)
+	if req.WebSearch {
+		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
+			systemMsg += "\n\nLive Web Search Context:\n" + webCtx
+		}
+	}
+
+	messages := []map[string]any{{"role": "system", "content": systemMsg}}
+	for _, turn := range req.History {
+		if turn.Role == "user" || turn.Role == "assistant" {
+			messages = append(messages, map[string]any{"role": turn.Role, "content": turn.Content})
+		}
+	}
+
+	var userContent any = req.Question
+	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
+		if txt := extractAttachmentText(req.Attachment); txt != "" {
+			userContent = fmt.Sprintf("%s\n\nAttached file (%s):\n```\n%s\n```", req.Question, req.Attachment.FileName, txt)
+		} else if strings.HasPrefix(req.Attachment.MimeType, "image/") {
+			userContent = []map[string]any{
+				{"type": "text", "text": req.Question},
+				{"type": "image_url", "image_url": map[string]string{
+					"url": fmt.Sprintf("data:%s;base64,%s", req.Attachment.MimeType, req.Attachment.DataBase64),
+				}},
+			}
+		}
+	}
+	messages = append(messages, map[string]any{"role": "user", "content": userContent})
+
+	model := req.Model
+	if model == "" {
+		model = "gpt-4o-mini"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"model":       model,
+		"messages":    messages,
+		"temperature": 0.4,
+	})
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("OpenAI API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
+		return "", fmt.Errorf("empty OpenAI response")
+	}
+	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+}
+
+func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
+	today := time.Now().Format("2006-01-02")
+	systemMsg := fmt.Sprintf(
+		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
+		today, sysCtx,
+	)
+	if req.WebSearch {
+		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
+			systemMsg += "\n\nLive Web Search Context:\n" + webCtx
+		}
+	}
+
+	messages := []map[string]any{}
+	for _, turn := range req.History {
+		if turn.Role == "user" || turn.Role == "assistant" {
+			messages = append(messages, map[string]any{"role": turn.Role, "content": turn.Content})
+		}
+	}
+
+	var userContent any = req.Question
+	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
+		if txt := extractAttachmentText(req.Attachment); txt != "" {
+			userContent = fmt.Sprintf("%s\n\nAttached file (%s):\n```\n%s\n```", req.Question, req.Attachment.FileName, txt)
+		} else if strings.HasPrefix(req.Attachment.MimeType, "image/") {
+			userContent = []map[string]any{
+				{
+					"type": "image",
+					"source": map[string]string{
+						"type":       "base64",
+						"media_type": req.Attachment.MimeType,
+						"data":       req.Attachment.DataBase64,
+					},
+				},
+				{"type": "text", "text": req.Question},
+			}
+		} else if req.Attachment.MimeType == "application/pdf" {
+			userContent = []map[string]any{
+				{
+					"type": "document",
+					"source": map[string]string{
+						"type":       "base64",
+						"media_type": "application/pdf",
+						"data":       req.Attachment.DataBase64,
+					},
+				},
+				{"type": "text", "text": req.Question},
+			}
+		}
+	}
+	messages = append(messages, map[string]any{"role": "user", "content": userContent})
+
+	model := req.Model
+	if model == "" {
+		model = "claude-sonnet-4-5"
+	}
+	body, _ := json.Marshal(map[string]any{
+		"model":      model,
+		"max_tokens": 1024,
+		"system":     systemMsg,
+		"messages":   messages,
+	})
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("x-api-key", apiKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("Claude API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var parsed struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Content) == 0 {
+		return "", fmt.Errorf("empty Claude response")
+	}
+	return strings.TrimSpace(parsed.Content[0].Text), nil
+}
+
 func offlineAssistantAnswer(req ChatRequest, rep *TriageReport) string {
 	info := portableLLMInfo()
 	if info["status"] == "starting" {
-		return fmt.Sprintf("Your USB Portable AI (%s) is still loading into memory (takes ~5-15 seconds on first start). Please send your message again in a few seconds!", info["model"])
+		return fmt.Sprintf("Your USB Portable AI (%s) is still loading into memory (takes ~15-25 seconds on first start). Please send your message again in a few seconds!", info["model"])
 	}
 	if hint := explainKnownError(req.Question, 0); hint != "" {
 		return "Known Windows Error Analysis:\n" + hint
 	}
 	if rep == nil {
-		return "Portable USB LLM is not detected in LLM/models/. Make sure the LLM folder is next to JN-AI, or enter a Gemini API key above."
+		return "No AI provider responded. Select 'USB Portable AI (Offline)' or paste a valid Gemini / OpenAI / Claude API key."
 	}
-	return fmt.Sprintf("USB Portable LLM not loaded (status: %s). Host %s Health Score: %d/100 (%d finding(s)).",
+	return fmt.Sprintf("Offline fallback active (USB LLM status: %s). Host %s Health Score: %d/100 (%d finding(s)). Select 'Auto' or 'USB Portable AI' to chat with Qwen3.5.",
 		info["status"], rep.Hostname, rep.HealthScore, len(rep.Findings))
 }
