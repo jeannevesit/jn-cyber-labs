@@ -20,6 +20,20 @@ console = Console()
 
 
 @app.command()
+def info() -> None:
+    """Display JN Nexus AI version and endpoints."""
+    console.print(
+        Panel(
+            f"[bold cyan]JN NEXUS AI[/bold cyan] [dim]v{__version__}[/dim]\n"
+            "[white]Unified Offensive Security & Academy Dashboard[/white]\n"
+            "[dim]Run 'jn-nexus serve' to launch on http://127.0.0.1:8000[/dim]",
+            border_style="cyan",
+            expand=False,
+        )
+    )
+
+
+@app.command()
 def serve(
     host: Annotated[str, typer.Option(help="Host interface to bind.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Port to serve dashboard on.")] = 8000,

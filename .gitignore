@@ -30,6 +30,7 @@ htmlcov/
 *.pcapng
 *.cap
 !labs/**/samples/*.pcap
+labs/media/*.mp4
 *.db
 *.sqlite
 *.sqlite3

@@ -270,6 +270,64 @@
     .finding-title { color: var(--amber); font-weight: 700; font-size: 14px; }
     .finding-meta { font-size: 12px; color: var(--cyan); margin: 6px 0; font-family: ui-monospace, monospace; }
     .finding-desc { font-size: 13px; color: var(--ice); line-height: 1.5; }
+
+    /* Lesson Player */
+    .player-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+      margin-top: 14px;
+    }
+    @media (max-width: 960px) { .player-grid { grid-template-columns: 1fr; } }
+    .code-viewer {
+      background: #060B15;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      overflow-x: auto;
+    }
+    .code-line {
+      display: flex;
+      gap: 14px;
+      padding: 4px 16px;
+      white-space: pre;
+    }
+    .code-line.hl {
+      background: rgba(34, 211, 238, 0.14);
+      border-left: 3px solid var(--cyan);
+      padding-left: 13px;
+    }
+    .line-num { color: var(--muted); user-select: none; min-width: 24px; text-align: right; }
+    .code-line.hl .line-num { color: var(--cyan); font-weight: 700; }
+    .why-panel {
+      background: rgba(251, 191, 36, 0.06);
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .terminal-box {
+      background: #040811;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--green);
+      white-space: pre-wrap;
+      margin-top: 14px;
+    }
+    video.lesson-video {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #000;
+      margin-top: 10px;
+    }
     .hidden { display: none; }
   </style>
 </head>
@@ -284,6 +342,7 @@
     </div>
     <nav>
       <button class="nav-btn active" data-tab="academy">Academy & Progress</button>
+      <button class="nav-btn" data-tab="player">Lesson Player & Video</button>
       <button class="nav-btn" data-tab="shark">JN Shark · PCAP Analyzer</button>
     </nav>
     <div class="sidebar-footer">
@@ -333,6 +392,67 @@
 
       <div class="section-title">12-Tool Engineering Roadmap</div>
       <div id="module-grid" class="module-grid"></div>
+    </section>
+
+    <!-- LESSON PLAYER TAB -->
+    <section id="tab-player" class="hidden">
+      <div class="header">
+        <div>
+          <h1 id="player-title">Lesson Walkthrough Player</h1>
+          <p id="player-module">Interactive step-by-step code walkthrough with voice narration & HD MP4 video</p>
+        </div>
+        <span class="pill" id="player-step-badge">STEP 1 / 4</span>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button class="filter-btn" id="btn-prev-step">← Prev</button>
+            <button class="btn-primary" id="btn-play-voice">▶ Narrate Step</button>
+            <button class="filter-btn" id="btn-stop-voice">■ Stop</button>
+            <button class="filter-btn" id="btn-next-step">Next →</button>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span style="font-size:12px; color:var(--muted);">Voice:</span>
+            <button class="filter-btn active" data-lang="pt">PT-BR</button>
+            <button class="filter-btn" data-lang="en">EN-US</button>
+          </div>
+        </div>
+
+        <div class="progress-bar" style="margin-bottom:14px;">
+          <div class="progress-fill" id="player-progress" style="width:25%"></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 id="step-heading" style="font-size:18px;"></h2>
+          <code id="step-file" style="color:var(--cyan);"></code>
+        </div>
+
+        <div class="player-grid">
+          <div class="code-viewer" id="step-code"></div>
+          <div class="why-panel">
+            <div style="font-size:12px; font-weight:700; color:var(--amber); letter-spacing:0.5px;">WHY THIS MATTERS (SECURITY & ARCHITECTURE)</div>
+            <p id="step-why" style="font-size:13px; line-height:1.6;"></p>
+            <div style="font-size:12px; font-weight:700; color:var(--cyan); margin-top:6px;">NARRATION SCRIPT</div>
+            <p id="step-narration" style="font-size:13px; color:var(--muted); line-height:1.55;"></p>
+          </div>
+        </div>
+
+        <div class="terminal-box" id="step-terminal"></div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:4px;">
+          <div>
+            <div class="section-title" style="margin:0;">Rendered HD Video Walkthrough (.mp4)</div>
+            <p style="font-size:12px; color:var(--muted); margin-top:4px;">
+              Generated locally via <code>scripts/render_lesson_video.py</code> (1280×720 H.264 + macOS voiceover)
+            </p>
+          </div>
+          <a id="btn-download-video" class="filter-btn" style="text-decoration:none;" download>Download MP4</a>
+        </div>
+        <div id="video-container"></div>
+      </div>
     </section>
 
     <!-- JN SHARK TAB -->
@@ -403,6 +523,9 @@
   <script>
     let sharkData = null;
     let activeProto = "ALL";
+    let currentLesson = null;
+    let currentStepIdx = 0;
+    let voiceLang = "pt";
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -420,6 +543,7 @@
         btn.classList.add("active");
         const tab = btn.dataset.tab;
         document.getElementById("tab-academy").classList.toggle("hidden", tab !== "academy");
+        document.getElementById("tab-player").classList.toggle("hidden", tab !== "player");
         document.getElementById("tab-shark").classList.toggle("hidden", tab !== "shark");
       });
     });
@@ -575,7 +699,92 @@
       }
     });
 
+    async function loadLessons() {
+      const res = await fetch("/api/lessons");
+      const lessons = await res.json();
+      if (!lessons.length) return;
+      currentLesson = lessons[0];
+      currentStepIdx = 0;
+      renderLessonStep();
+      renderLessonVideo();
+    }
+
+    function renderLessonStep() {
+      if (!currentLesson) return;
+      const steps = currentLesson.steps || [];
+      const step = steps[currentStepIdx];
+      if (!step) return;
+
+      document.getElementById("player-title").textContent = currentLesson.title;
+      document.getElementById("player-module").textContent = currentLesson.module;
+      document.getElementById("player-step-badge").textContent = `STEP ${step.step} / ${steps.length}`;
+      document.getElementById("player-progress").style.width = `${Math.round(((currentStepIdx + 1) / steps.length) * 100)}%`;
+
+      document.getElementById("step-heading").textContent = step.title;
+      document.getElementById("step-file").textContent = step.file;
+      document.getElementById("step-why").textContent = step.why;
+      const narration = voiceLang === "pt" ? (step.narration_pt || step.narration_en) : (step.narration_en || step.narration_pt);
+      document.getElementById("step-narration").textContent = narration;
+      document.getElementById("step-terminal").textContent = step.terminal || "";
+
+      const codeEl = document.getElementById("step-code");
+      const hlSet = new Set(step.highlight_lines || []);
+      codeEl.innerHTML = (step.code_lines || []).map((line, i) => {
+        const lineNum = i + 1;
+        const cls = hlSet.has(lineNum) ? "code-line hl" : "code-line";
+        return `<div class="${cls}"><span class="line-num">${lineNum}</span><span>${escapeHtml(line)}</span></div>`;
+      }).join("");
+    }
+
+    function renderLessonVideo() {
+      const container = document.getElementById("video-container");
+      const dlBtn = document.getElementById("btn-download-video");
+      if (!currentLesson || !currentLesson.has_video) {
+        container.innerHTML = `<p style="color:var(--muted); font-size:13px; margin-top:10px;">Video not rendered yet. Run <code>python scripts/render_lesson_video.py docs/lessons/walkthroughs/lesson-01.json</code>.</p>`;
+        dlBtn.classList.add("hidden");
+        return;
+      }
+      dlBtn.classList.remove("hidden");
+      dlBtn.href = currentLesson.video_url;
+      container.innerHTML = `<video class="lesson-video" controls preload="metadata" src="${escapeHtml(currentLesson.video_url)}"></video>`;
+    }
+
+    function speakCurrentStep() {
+      if (!currentLesson || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const step = currentLesson.steps[currentStepIdx];
+      const text = voiceLang === "pt" ? (step.narration_pt || step.narration_en) : (step.narration_en || step.narration_pt);
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = voiceLang === "pt" ? "pt-BR" : "en-US";
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    }
+
+    document.getElementById("btn-prev-step").addEventListener("click", () => {
+      if (!currentLesson) return;
+      window.speechSynthesis?.cancel();
+      currentStepIdx = Math.max(0, currentStepIdx - 1);
+      renderLessonStep();
+    });
+    document.getElementById("btn-next-step").addEventListener("click", () => {
+      if (!currentLesson) return;
+      window.speechSynthesis?.cancel();
+      currentStepIdx = Math.min(currentLesson.steps.length - 1, currentStepIdx + 1);
+      renderLessonStep();
+    });
+    document.getElementById("btn-play-voice").addEventListener("click", speakCurrentStep);
+    document.getElementById("btn-stop-voice").addEventListener("click", () => window.speechSynthesis?.cancel());
+    document.querySelectorAll("[data-lang]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-lang]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        voiceLang = btn.dataset.lang;
+        renderLessonStep();
+      });
+    });
+
     loadProgress();
+    loadLessons();
     loadSamplePcap();
   </script>
 </body>

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from jn_nexus import __version__
@@ -16,6 +16,8 @@ from jn_shark.parser import analyze_pcap
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROGRESS_FILE = REPO_ROOT / "docs" / "progress.json"
+WALKTHROUGHS_DIR = REPO_ROOT / "docs" / "lessons" / "walkthroughs"
+MEDIA_DIR = REPO_ROOT / "labs" / "media"
 SAMPLE_PCAP = REPO_ROOT / "labs" / "traffic-lab" / "samples" / "lesson01-sample.pcap"
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 
@@ -137,3 +139,28 @@ async def upload_and_analyze_pcap(
         raise HTTPException(status_code=400, detail=f"Failed to parse PCAP: {exc}") from exc
     finally:
         tmp_path.unlink(missing_ok=True)
+
+
+@app.get("/api/lessons")
+def list_lessons() -> list[dict[str, Any]]:
+    """Return available interactive lesson walkthroughs."""
+    if not WALKTHROUGHS_DIR.exists():
+        return []
+    lessons: list[dict[str, Any]] = []
+    for path in sorted(WALKTHROUGHS_DIR.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        lesson_id = data.get("id", path.stem)
+        video_file = MEDIA_DIR / f"{lesson_id}-walkthrough.mp4"
+        data["has_video"] = video_file.exists()
+        lessons.append(data)
+    return lessons
+
+
+@app.get("/api/lessons/{lesson_id}/video")
+def get_lesson_video(lesson_id: str) -> FileResponse:
+    """Stream a rendered MP4 walkthrough video for a lesson."""
+    safe_id = Path(lesson_id).name
+    video_file = MEDIA_DIR / f"{safe_id}-walkthrough.mp4"
+    if not video_file.exists():
+        raise HTTPException(status_code=404, detail="Lesson video not rendered yet.")
+    return FileResponse(video_file, media_type="video/mp4", filename=video_file.name)

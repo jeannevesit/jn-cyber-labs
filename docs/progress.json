@@ -14,7 +14,7 @@
       "inspiration": "Kali Toolkit / Wireshark",
       "category": "Network",
       "status": "in_progress",
-      "progress": 65,
+      "progress": 50,
       "lessons": [
         {
           "id": "m01-l01",
@@ -23,7 +23,7 @@
         },
         {
           "id": "m01-l02",
-          "title": "Lesson 01B: JN Shark v0.1 — L2/L3/L4/L7 Parser & Plaintext HTTP Alerts",
+          "title": "Lesson 01B: JN Shark v0.1 \u2014 L2/L3/L4/L7 Parser & Plaintext HTTP Alerts",
           "done": true
         },
         {
@@ -48,9 +48,21 @@
       "status": "planned",
       "progress": 10,
       "lessons": [
-        { "id": "m02-l01", "title": "v0.2: Deep protocol decoding (DNS answers, HTTP headers, TLS SNI)", "done": false },
-        { "id": "m02-l02", "title": "v0.4-v0.6: Live capture, BPF filters & passive host mapping", "done": false },
-        { "id": "m02-l03", "title": "v0.8: AI Security Analyst integration (Gemini + Ollama)", "done": false }
+        {
+          "id": "m02-l01",
+          "title": "v0.2: Deep protocol decoding (DNS answers, HTTP headers, TLS SNI)",
+          "done": false
+        },
+        {
+          "id": "m02-l02",
+          "title": "v0.4-v0.6: Live capture, BPF filters & passive host mapping",
+          "done": false
+        },
+        {
+          "id": "m02-l03",
+          "title": "v0.8: AI Security Analyst integration (Gemini + Ollama)",
+          "done": false
+        }
       ]
     },
     {
@@ -162,7 +174,11 @@
       "status": "in_progress",
       "progress": 15,
       "lessons": [
-        { "id": "m12-l01", "title": "v0.1: Local FastAPI Dashboard + Academy Tracker + JN Shark UI", "done": true }
+        {
+          "id": "m12-l01",
+          "title": "v0.1: Local FastAPI Dashboard + Academy Tracker + JN Shark UI",
+          "done": true
+        }
       ]
     }
   ]

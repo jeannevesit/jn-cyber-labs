@@ -33,3 +33,12 @@ def test_shark_sample_endpoint_detects_http_finding() -> None:
     assert data["finding_count"] == 1
     assert any(pkt["protocol"] == "HTTP" for pkt in data["packets"])
     assert any(pkt["protocol"] == "DNS" for pkt in data["packets"])
+
+
+def test_lessons_endpoint_returns_walkthrough() -> None:
+    resp = client.get("/api/lessons")
+    assert resp.status_code == 200
+    lessons = resp.json()
+    assert len(lessons) >= 1
+    assert lessons[0]["id"] == "lesson-01"
+    assert len(lessons[0]["steps"]) == 4

@@ -1,0 +1,86 @@
+{
+  "id": "lesson-01",
+  "module": "Module 01 — Packet Analysis Foundations",
+  "title": "JN Shark v0.1 — Decoding Packets, Detecting Plaintext HTTP & Adding CLI Filters",
+  "target_file": "src/jn_shark/cli.py",
+  "video_url": "/api/lessons/lesson-01/video",
+  "steps": [
+    {
+      "step": 1,
+      "title": "Anatomy of a Network Packet in Scapy",
+      "file": "src/jn_shark/parser.py",
+      "why": "Every network packet is encapsulated layer by layer (Ethernet -> IP -> TCP/UDP -> Application). Inspecting layers programmatically lets you detect plaintext protocols and suspicious ARP activity without relying blindly on GUI tools.",
+      "narration_en": "Step one. In Scapy, every captured packet is a stack of protocol layers. We inspect Layer 2 for ARP, Layer 3 for IP addresses, and Layer 4 for TCP or UDP ports. This is the exact foundation behind tools like Wireshark and TShark.",
+      "narration_pt": "Passo um. No Scapy, cada pacote capturado é uma pilha de camadas de protocolo. Inspecionamos a Camada 2 para ARP, Camada 3 para endereços IP e Camada 4 para portas TCP e UDP. Essa é exatamente a base por trás do Wireshark e do TShark.",
+      "code_lines": [
+        "if packet.haslayer(ARP):",
+        "    source = str(packet[ARP].psrc)",
+        "    destination = str(packet[ARP].pdst)",
+        "    protocol = 'ARP'",
+        "elif packet.haslayer(IP):",
+        "    source = str(packet[IP].src)",
+        "    destination = str(packet[IP].dst)"
+      ],
+      "highlight_lines": [1, 5, 6, 7],
+      "terminal": "$ jn-shark info\nJN SHARK v0.1.0 — AI-Powered Network Intelligence"
+    },
+    {
+      "step": 2,
+      "title": "Detecting Plaintext HTTP & Emitting a Finding",
+      "file": "src/jn_shark/parser.py",
+      "why": "Checking only port 80 misses HTTP running on custom ports like 8080 or 3000. Inspecting the Raw payload prefix catches plaintext HTTP anywhere and emits a normalized jn_core Finding so JN Nexus AI can correlate it later.",
+      "narration_en": "Step two. Instead of checking only port 80, we inspect the raw payload bytes for HTTP methods like GET or POST. Whenever plaintext HTTP is detected, JN Shark flags the packet for review and creates a structured security finding.",
+      "narration_pt": "Passo dois. Em vez de checar apenas a porta 80, inspecionamos os bytes brutos do payload procurando métodos HTTP como GET ou POST. Sempre que tráfego HTTP sem criptografia aparece, o JN Shark marca como Review e cria um alerta estruturado.",
+      "code_lines": [
+        "raw_payload = bytes(packet[Raw].load) if packet.haslayer(Raw) else b''",
+        "http_line = _extract_http_first_line(raw_payload)",
+        "if http_line is not None or 80 in (src_port, dst_port):",
+        "    protocol = 'HTTP'",
+        "    status = 'Review'",
+        "    finding = Finding(tool='jn-shark', title='Unencrypted HTTP traffic detected', severity=Severity.MEDIUM, ...)"
+      ],
+      "highlight_lines": [2, 3, 5, 6],
+      "terminal": "[JN Security Alert] Unencrypted HTTP traffic detected (MEDIUM)\nFlow: 10.0.0.8:54210 -> 10.0.0.2:80"
+    },
+    {
+      "step": 3,
+      "title": "Challenge 01 — Adding the --protocol CLI Option",
+      "file": "src/jn_shark/cli.py",
+      "why": "Real packet captures contain thousands of frames. Adding a --protocol (-p) flag in Typer lets pentesters isolate high-value traffic like HTTP or DNS immediately from the terminal.",
+      "narration_en": "Step three. Now for Challenge one in cli dot py. Add the optional protocol parameter right after limit, before the closing parenthesis of the read function. Typer automatically turns this into both dash dash protocol and dash p flags.",
+      "narration_pt": "Passo três. Agora no Challenge um no arquivo cli ponto py. Adicione o parâmetro opcional protocol logo abaixo de limit, antes de fechar o parêntese da função read. O Typer transforma isso automaticamente nas flags traço traço protocol e traço p.",
+      "code_lines": [
+        "    limit: Annotated[",
+        "        int,",
+        "        typer.Option('--limit', '-n', min=1, help='Maximum packets to display.'),",
+        "    ] = 50,",
+        "    protocol: Annotated[",
+        "        str | None,",
+        "        typer.Option('--protocol', '-p', help='Filter packets by protocol (e.g. HTTP, DNS).'),",
+        "    ] = None,",
+        ") -> None:"
+      ],
+      "highlight_lines": [5, 6, 7, 8],
+      "terminal": "$ jn-shark read --help\n--protocol, -p  Filter packets by protocol (e.g. HTTP, DNS)."
+    },
+    {
+      "step": 4,
+      "title": "Challenge 01 — Filtering Packets Before Rendering",
+      "file": "src/jn_shark/cli.py",
+      "why": "Normalizing user input with .strip().upper() guarantees that '--protocol http' and '--protocol HTTP' work identically without crashing or returning empty tables.",
+      "narration_en": "Step four. Right after calling analyze_pcap, filter report dot packets using a case-insensitive comparison, then loop over the filtered packets list when building the Rich table. Run jn-shark read with dash dash protocol HTTP to verify.",
+      "narration_pt": "Passo quatro. Logo após chamar analyze_pcap, filtre report ponto packets ignorando maiúsculas e minúsculas, e use a lista filtrada no loop da tabela Rich. Depois teste rodando jn-shark read com traço traço protocol HTTP.",
+      "code_lines": [
+        "    report = analyze_pcap(pcap_path, limit=limit)",
+        "    packets = report.packets",
+        "    if protocol:",
+        "        target = protocol.strip().upper()",
+        "        packets = [pkt for pkt in packets if pkt.protocol.upper() == target]",
+        "    for summary in packets:",
+        "        table.add_row(...)"
+      ],
+      "highlight_lines": [2, 3, 4, 5, 6],
+      "terminal": "$ jn-shark read labs/traffic-lab/samples/lesson01-sample.pcap -p http\n#3 | 10.0.0.8 -> 10.0.0.2 | HTTP | 54210 -> 80 | GET /login HTTP/1.1 | Review"
+    }
+  ]
+}
