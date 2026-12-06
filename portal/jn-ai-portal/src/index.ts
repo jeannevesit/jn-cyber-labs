@@ -19,6 +19,7 @@ export interface Env {
   SESSION_SECRET: string;
   AGENT_SYNC_TOKEN?: string;
   ADMIN_UPLOAD_TOKEN?: string;
+  VIRUSTOTAL_API_KEY?: string;
 }
 
 interface ArtifactMeta {
@@ -583,6 +584,493 @@ async function applyCloudflareAutoFix(domainInput: string, cfToken: string, mode
   return { ok: true, zone: zone.name, actions };
 }
 
+// ============================================================================
+// Virus & Threat Intelligence Engine (URL + File SHA-256 + Optional VirusTotal)
+// ============================================================================
+
+const RISKY_TLDS = new Set([
+  "zip", "mov", "top", "xyz", "tk", "ml", "ga", "cf", "gq",
+  "click", "work", "loan", "buzz", "rest", "cfd", "sbs", "icu", "cam",
+]);
+
+const BRAND_DOMAINS: Array<{ keyword: string; legit: string[] }> = [
+  { keyword: "paypal", legit: ["paypal.com", "paypal.me"] },
+  { keyword: "microsoft", legit: ["microsoft.com", "live.com", "office.com", "azure.com", "microsoftonline.com"] },
+  { keyword: "apple", legit: ["apple.com", "icloud.com"] },
+  { keyword: "icloud", legit: ["icloud.com", "apple.com"] },
+  { keyword: "google", legit: ["google.com", "googleapis.com", "gstatic.com", "googleusercontent.com"] },
+  { keyword: "amazon", legit: ["amazon.com", "amazon.com.br", "amazonaws.com", "amzn.to"] },
+  { keyword: "netflix", legit: ["netflix.com"] },
+  { keyword: "dhl", legit: ["dhl.com"] },
+  { keyword: "fedex", legit: ["fedex.com"] },
+  { keyword: "usps", legit: ["usps.com"] },
+  { keyword: "chase", legit: ["chase.com"] },
+  { keyword: "docusign", legit: ["docusign.com", "docusign.net"] },
+  { keyword: "dropbox", legit: ["dropbox.com"] },
+  { keyword: "whatsapp", legit: ["whatsapp.com", "whatsapp.net"] },
+  { keyword: "instagram", legit: ["instagram.com"] },
+  { keyword: "binance", legit: ["binance.com", "binance.us"] },
+  { keyword: "coinbase", legit: ["coinbase.com"] },
+  { keyword: "nubank", legit: ["nubank.com.br", "nu.com.mx"] },
+  { keyword: "itau", legit: ["itau.com.br"] },
+  { keyword: "bradesco", legit: ["bradesco.com.br", "banco.bradesco"] },
+  { keyword: "santander", legit: ["santander.com", "santander.com.br"] },
+];
+
+const DANGEROUS_EXT_RE = /\.(exe|msi|scr|bat|cmd|ps1|vbs|vbe|js|jse|hta|lnk|iso|img|dmg|pkg|apk|jar|dll|com|pif|docm|xlsm|pptm)(\?|$|#)/i;
+
+function getRegistrableDomain(hostname: string): string {
+  const parts = hostname.toLowerCase().replace(/\.$/, "").split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
+  const multiTlds = new Set(["co.uk", "org.uk", "gov.uk", "com.br", "net.br", "org.br", "gov.br", "com.au", "com.mx", "co.jp", "com.ar", "co.nz"]);
+  const lastTwo = parts.slice(-2).join(".");
+  if (multiTlds.has(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return lastTwo;
+}
+
+function base64UrlEncode(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function queryDoH(endpoint: string, name: string, type = "A"): Promise<{ ips: string[]; comment: string; status: number }> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const r = await fetch(`${endpoint}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, {
+      headers: { Accept: "application/dns-json" },
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return { ips: [], comment: "", status: -1 };
+    const j = (await r.json()) as { Status?: number; Comment?: string | string[]; Answer?: Array<{ type?: number; data?: string }> };
+    const ips = (j.Answer ?? []).filter((a) => a.type === 1 || a.type === 28).map((a) => String(a.data ?? ""));
+    const comment = Array.isArray(j.Comment) ? j.Comment.join("; ") : String(j.Comment ?? "");
+    return { ips, comment, status: Number(j.Status ?? 0) };
+  } catch {
+    return { ips: [], comment: "", status: -1 };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function lookupDomainAgeDays(regDomain: string): Promise<{ ageDays: number | null; createdIso: string | null }> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 4500);
+  try {
+    const r = await fetch(`https://rdap.org/domain/${encodeURIComponent(regDomain)}`, {
+      headers: { Accept: "application/rdap+json, application/json" },
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return { ageDays: null, createdIso: null };
+    const j = (await r.json()) as { events?: Array<{ eventAction?: string; eventDate?: string }> };
+    const regEv = (j.events ?? []).find((e) => String(e.eventAction ?? "").toLowerCase() === "registration");
+    if (!regEv?.eventDate) return { ageDays: null, createdIso: null };
+    const ts = Date.parse(regEv.eventDate);
+    if (!Number.isFinite(ts)) return { ageDays: null, createdIso: null };
+    const days = Math.max(0, Math.floor((Date.now() - ts) / 86400000));
+    return { ageDays: days, createdIso: new Date(ts).toISOString().slice(0, 10) };
+  } catch {
+    return { ageDays: null, createdIso: null };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+interface VtSummary {
+  status: "found" | "submitted" | "not_found" | "no_key" | "error";
+  malicious: number;
+  suspicious: number;
+  harmless: number;
+  undetected: number;
+  total_engines: number;
+  threat_label?: string;
+  type_description?: string;
+  flagging_engines: Array<{ engine: string; result: string; category: string }>;
+  report_url: string;
+  note?: string;
+}
+
+function parseVtAttributes(attrs: Record<string, unknown>, reportUrl: string): VtSummary {
+  const stats = (attrs.last_analysis_stats ?? {}) as Record<string, number>;
+  const malicious = Number(stats.malicious ?? 0);
+  const suspicious = Number(stats.suspicious ?? 0);
+  const harmless = Number(stats.harmless ?? 0);
+  const undetected = Number(stats.undetected ?? 0);
+  const total_engines = malicious + suspicious + harmless + undetected + Number(stats.timeout ?? 0);
+  const results = (attrs.last_analysis_results ?? {}) as Record<string, { engine_name?: string; category?: string; result?: string }>;
+  const flagging_engines: Array<{ engine: string; result: string; category: string }> = [];
+  for (const [k, v] of Object.entries(results)) {
+    if (v && (v.category === "malicious" || v.category === "suspicious")) {
+      flagging_engines.push({
+        engine: String(v.engine_name || k),
+        result: String(v.result || v.category),
+        category: String(v.category),
+      });
+    }
+  }
+  const pop = attrs.popular_threat_classification as { suggested_threat_label?: string } | undefined;
+  return {
+    status: "found",
+    malicious,
+    suspicious,
+    harmless,
+    undetected,
+    total_engines,
+    threat_label: pop?.suggested_threat_label ? String(pop.suggested_threat_label) : undefined,
+    type_description: attrs.type_description ? String(attrs.type_description) : undefined,
+    flagging_engines: flagging_engines.slice(0, 15),
+    report_url: reportUrl,
+  };
+}
+
+async function queryVirusTotalUrl(targetUrl: string, apiKey: string): Promise<VtSummary> {
+  const vtId = base64UrlEncode(targetUrl);
+  const reportUrl = `https://www.virustotal.com/gui/url/${vtId}`;
+  if (!apiKey) {
+    return {
+      status: "no_key",
+      malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+      flagging_engines: [],
+      report_url: reportUrl,
+      note: "Add a free VirusTotal API key (500 lookups/day) to enable 70+ AV engines.",
+    };
+  }
+  try {
+    const r = await fetch(`https://www.virustotal.com/api/v3/urls/${vtId}`, {
+      headers: { "x-apikey": apiKey, Accept: "application/json" },
+    });
+    if (r.status === 404) {
+      // Submit URL to VirusTotal for fresh analysis
+      const form = new URLSearchParams();
+      form.set("url", targetUrl);
+      const sub = await fetch("https://www.virustotal.com/api/v3/urls", {
+        method: "POST",
+        headers: { "x-apikey": apiKey, "Content-Type": "application/x-www-form-urlencoded" },
+        body: form.toString(),
+      });
+      if (sub.ok) {
+        return {
+          status: "submitted",
+          malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+          flagging_engines: [],
+          report_url: reportUrl,
+          note: "New URL submitted to VirusTotal 70+ AV engines. Click Scan URL again in ~10s for full multi-AV score.",
+        };
+      }
+      return {
+        status: "not_found",
+        malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+        flagging_engines: [],
+        report_url: reportUrl,
+        note: "URL not yet indexed in VirusTotal.",
+      };
+    }
+    if (!r.ok) {
+      return {
+        status: "error",
+        malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+        flagging_engines: [],
+        report_url: reportUrl,
+        note: `VirusTotal API returned HTTP ${r.status} (check API key or rate limit).`,
+      };
+    }
+    const j = (await r.json()) as { data?: { attributes?: Record<string, unknown> } };
+    return parseVtAttributes(j.data?.attributes ?? {}, reportUrl);
+  } catch (err) {
+    return {
+      status: "error",
+      malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+      flagging_engines: [],
+      report_url: reportUrl,
+      note: err instanceof Error ? err.message : "VirusTotal lookup failed",
+    };
+  }
+}
+
+async function queryVirusTotalHash(sha256: string, apiKey: string): Promise<VtSummary> {
+  const reportUrl = `https://www.virustotal.com/gui/file/${sha256}`;
+  if (!apiKey) {
+    return {
+      status: "no_key",
+      malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+      flagging_engines: [],
+      report_url: reportUrl,
+      note: "Add a free VirusTotal API key (500 lookups/day) to check this SHA-256 against 70+ antivirus engines.",
+    };
+  }
+  try {
+    const r = await fetch(`https://www.virustotal.com/api/v3/files/${sha256}`, {
+      headers: { "x-apikey": apiKey, Accept: "application/json" },
+    });
+    if (r.status === 404) {
+      return {
+        status: "not_found",
+        malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+        flagging_engines: [],
+        report_url: reportUrl,
+        note: "Hash not found in VirusTotal database (unique/new file). You can optionally upload it for a 70+ engine sandbox scan.",
+      };
+    }
+    if (!r.ok) {
+      return {
+        status: "error",
+        malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+        flagging_engines: [],
+        report_url: reportUrl,
+        note: `VirusTotal API returned HTTP ${r.status} (check API key or rate limit).`,
+      };
+    }
+    const j = (await r.json()) as { data?: { attributes?: Record<string, unknown> } };
+    return parseVtAttributes(j.data?.attributes ?? {}, reportUrl);
+  } catch (err) {
+    return {
+      status: "error",
+      malicious: 0, suspicious: 0, harmless: 0, undetected: 0, total_engines: 0,
+      flagging_engines: [],
+      report_url: reportUrl,
+      note: err instanceof Error ? err.message : "VirusTotal hash lookup failed",
+    };
+  }
+}
+
+async function runUrlThreatScan(rawInput: string, vtApiKey: string) {
+  let target = rawInput.trim();
+  if (!target) throw new Error("Please enter a URL or domain to scan.");
+  if (!/^https?:\/\//i.test(target)) target = `https://${target}`;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(target);
+  } catch {
+    throw new Error("Invalid URL format.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Only http:// and https:// URLs are supported.");
+  }
+  if (isBlockedTargetHost(parsed.hostname)) {
+    throw new Error("Private, local, or non-FQDN targets are blocked for safety.");
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const regDomain = getRegistrableDomain(host);
+  const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = [];
+  let risk = 0;
+
+  // 1. Structural & Phishing Heuristics
+  if (parsed.username || parsed.password || target.includes("@")) {
+    risk += 45;
+    checks.push({ name: "URL Credential / @ Spoofing", status: "fail", detail: "URL contains '@' userinfo trick commonly used to disguise phishing destinations." });
+  } else {
+    checks.push({ name: "URL Syntax Integrity", status: "pass", detail: "No embedded credential (@) obfuscation detected." });
+  }
+
+  if (parsed.protocol === "https:") {
+    checks.push({ name: "HTTPS Encryption", status: "pass", detail: "Target uses encrypted HTTPS transport." });
+  } else {
+    risk += 15;
+    checks.push({ name: "HTTPS Encryption", status: "warn", detail: "Unencrypted HTTP URL — traffic and downloads can be tampered with." });
+  }
+
+  const isIpHost = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+  if (isIpHost) {
+    risk += 28;
+    checks.push({ name: "IP-Literal Destination", status: "fail", detail: `Uses raw IP address (${host}) instead of a registered domain — common in malware droppers.` });
+  }
+
+  if (host.split(".").some((lbl) => lbl.startsWith("xn--"))) {
+    risk += 32;
+    checks.push({ name: "IDN / Punycode Homograph", status: "fail", detail: `Hostname contains Punycode (${host}), frequently abused for lookalike phishing domains.` });
+  }
+
+  const dotCount = host.split(".").length - 1;
+  if (dotCount >= 4) {
+    risk += 16;
+    checks.push({ name: "Excessive Subdomains", status: "warn", detail: `Deep subdomain nesting (${dotCount} levels) often used to mimic trusted brands.` });
+  }
+
+  const tld = host.split(".").pop() ?? "";
+  if (RISKY_TLDS.has(tld)) {
+    risk += 18;
+    checks.push({ name: "High-Abuse TLD", status: "warn", detail: `Top-level domain '.${tld}' has elevated phishing and malware abuse rates.` });
+  }
+
+  for (const b of BRAND_DOMAINS) {
+    if (host.includes(b.keyword) && !b.legit.some((ok) => regDomain === ok || host === ok)) {
+      risk += 38;
+      checks.push({ name: "Brand Impersonation Heuristic", status: "fail", detail: `Contains brand keyword '${b.keyword}' on non-official domain '${regDomain}'.` });
+      break;
+    }
+  }
+
+  if (DANGEROUS_EXT_RE.test(parsed.pathname)) {
+    risk += 32;
+    checks.push({ name: "Direct Payload / Executable Link", status: "fail", detail: `URL points directly to a high-risk executable/script/archive (${parsed.pathname.split("/").pop()}).` });
+  }
+
+  // 2. Parallel Threat Intel: Cloudflare 1.1.1.2 Malware DNS + Standard DNS + RDAP Age + VirusTotal
+  const [cfSecDns, cfStdDns, rdap, vt] = await Promise.all([
+    isIpHost ? Promise.resolve({ ips: [host], comment: "", status: 0 }) : queryDoH("https://security.cloudflare-dns.com/dns-query", host, "A"),
+    isIpHost ? Promise.resolve({ ips: [host], comment: "", status: 0 }) : queryDoH("https://cloudflare-dns.com/dns-query", host, "A"),
+    isIpHost ? Promise.resolve({ ageDays: null, createdIso: null }) : lookupDomainAgeDays(regDomain),
+    queryVirusTotalUrl(parsed.toString(), vtApiKey),
+  ]);
+
+  const secBlocked =
+    cfSecDns.ips.includes("0.0.0.0") ||
+    cfSecDns.ips.includes("::") ||
+    /blocked|malware|phishing|censored/i.test(cfSecDns.comment);
+
+  if (secBlocked) {
+    risk += 80;
+    checks.push({
+      name: "Cloudflare 1.1.1.2 Threat DNS",
+      status: "fail",
+      detail: `BLOCKED as Malware/Phishing by Cloudflare Security DNS (${cfSecDns.comment || "0.0.0.0 sinkhole"}).`,
+    });
+  } else if (cfStdDns.ips.length > 0) {
+    checks.push({
+      name: "Cloudflare 1.1.1.2 Threat DNS",
+      status: "pass",
+      detail: `Not listed in Cloudflare Malware/Phishing blocklist (resolves to ${cfStdDns.ips.slice(0, 2).join(", ")}).`,
+    });
+  } else {
+    checks.push({
+      name: "Cloudflare 1.1.1.2 Threat DNS",
+      status: "warn",
+      detail: "Domain did not return an A record (may be offline, parked, or IPv6-only).",
+    });
+  }
+
+  if (rdap.ageDays !== null) {
+    if (rdap.ageDays < 14) {
+      risk += 35;
+      checks.push({ name: "Domain Registration Age (RDAP)", status: "fail", detail: `Registered only ${rdap.ageDays} day(s) ago (${rdap.createdIso}) — very high phishing risk.` });
+    } else if (rdap.ageDays < 60) {
+      risk += 18;
+      checks.push({ name: "Domain Registration Age (RDAP)", status: "warn", detail: `Recently registered ${rdap.ageDays} days ago (${rdap.createdIso}). Verify sender carefully.` });
+    } else {
+      checks.push({ name: "Domain Registration Age (RDAP)", status: "pass", detail: `Established domain — registered ${rdap.createdIso} (${rdap.ageDays} days old).` });
+    }
+  }
+
+  // 3. Safe Manual Redirect Chain & Header/Payload Inspection (no JS execution, SSRF checked per hop)
+  const redirects: Array<{ status: number; url: string }> = [];
+  let currentUrl = parsed.toString();
+  let finalContentType = "";
+  let finalStatus = 0;
+
+  for (let hop = 0; hop < 4; hop++) {
+    const hopParsed = new URL(currentUrl);
+    if (isBlockedTargetHost(hopParsed.hostname)) {
+      risk += 45;
+      checks.push({ name: "Redirect Safety", status: "fail", detail: `Redirect pointed to blocked internal host (${hopParsed.hostname}).` });
+      break;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const r = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: ctrl.signal,
+        headers: { "User-Agent": "JNCyberLabs-ThreatScanner/1.0 (Safe Metadata Check)" },
+      });
+      finalStatus = r.status;
+      finalContentType = r.headers.get("content-type") ?? "";
+      const disp = r.headers.get("content-disposition") ?? "";
+      try { await r.body?.cancel(); } catch {}
+
+      redirects.push({ status: r.status, url: currentUrl });
+
+      if (disp && DANGEROUS_EXT_RE.test(disp)) {
+        risk += 35;
+        checks.push({ name: "Forced Executable Download", status: "fail", detail: `Server triggers attachment download of high-risk file (${disp.slice(0, 90)}).` });
+      }
+      if (/x-msdownload|x-dosexec|x-msdos-program|application\/hta|x-sh\b/i.test(finalContentType)) {
+        risk += 35;
+        checks.push({ name: "Executable Payload Content-Type", status: "fail", detail: `Server serves binary/executable payload (${finalContentType}).` });
+      }
+
+      if (r.status >= 300 && r.status < 400) {
+        const loc = r.headers.get("location");
+        if (!loc) break;
+        const nextUrl = new URL(loc, currentUrl).toString();
+        currentUrl = nextUrl;
+      } else {
+        break;
+      }
+    } catch {
+      if (hop === 0) {
+        checks.push({ name: "Live HTTP Reachability", status: "warn", detail: "Could not complete HTTP metadata fetch (host unreachable, timed out, or blocked bot request)." });
+      }
+      break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const finalUrlObj = new URL(currentUrl);
+  const finalRegDomain = getRegistrableDomain(finalUrlObj.hostname);
+  if (redirects.length > 1 && finalRegDomain !== regDomain) {
+    risk += 14;
+    checks.push({ name: "Cross-Domain Redirect Chain", status: "warn", detail: `Redirects from '${regDomain}' to a different domain '${finalRegDomain}' (${redirects.length} hops).` });
+  } else if (redirects.length > 0) {
+    checks.push({ name: "HTTP Response & Redirects", status: "pass", detail: `HTTP ${finalStatus} · ${redirects.length} hop(s) · Content-Type: ${(finalContentType || "unknown").split(";")[0]}` });
+  }
+
+  // 4. VirusTotal Verdict Integration
+  if (vt.status === "found") {
+    if (vt.malicious > 0) {
+      risk = Math.max(risk, 75 + Math.min(25, vt.malicious * 4));
+      checks.unshift({
+        name: "VirusTotal 70+ Antivirus Engines",
+        status: "fail",
+        detail: `${vt.malicious} / ${vt.total_engines} security vendors flagged this URL as MALICIOUS.`,
+      });
+    } else if (vt.suspicious > 0) {
+      risk = Math.max(risk, 45);
+      checks.unshift({
+        name: "VirusTotal 70+ Antivirus Engines",
+        status: "warn",
+        detail: `${vt.suspicious} / ${vt.total_engines} security vendors marked this URL as suspicious.`,
+      });
+    } else {
+      checks.unshift({
+        name: "VirusTotal 70+ Antivirus Engines",
+        status: "pass",
+        detail: `0 / ${vt.total_engines} security vendors flagged this URL (${vt.harmless} confirmed harmless).`,
+      });
+    }
+  }
+
+  risk = Math.max(0, Math.min(100, risk));
+  const verdict: "malicious" | "suspicious" | "clean" =
+    secBlocked || vt.malicious > 0 || risk >= 60 ? "malicious"
+    : (vt.suspicious > 0 || risk >= 25 ? "suspicious" : "clean");
+
+  return {
+    verdict,
+    risk_score: risk,
+    url: parsed.toString(),
+    final_url: currentUrl,
+    domain: regDomain,
+    dns_ips: cfStdDns.ips.slice(0, 4),
+    domain_age_days: rdap.ageDays,
+    domain_created: rdap.createdIso,
+    http_status: finalStatus,
+    content_type: finalContentType.split(";")[0] || "unknown",
+    redirects,
+    checks,
+    virustotal: vt,
+    vt_configured: Boolean(vtApiKey),
+    scanned_at: new Date().toISOString(),
+  };
+}
+
 function renderLoginPage(errorMessage = ""): Response {
   const errHtml = errorMessage ? `<div class="err">${escapeHtml(errorMessage)}</div>` : "";
   const html = `<!DOCTYPE html>
@@ -701,6 +1189,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
   const sessionSyncToken = await deriveSessionSyncToken(env.SESSION_SECRET, session.sid, session.exp);
   const syncTokenEscaped = escapeHtml(sessionSyncToken);
   const originEscaped = escapeHtml(origin);
+  const serverVtConfigured = Boolean(env.VIRUSTOTAL_API_KEY);
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -888,6 +1377,51 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     }
     .check-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(16,185,129,0.12); font-size: 12.5px; }
     .check-row:last-child { border-bottom: none; }
+
+    /* Virus & URL Threat Scanner 3D UI */
+    .threat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; perspective: 1100px; }
+    .dropzone-3d {
+      position: relative; border: 1.5px dashed rgba(16, 185, 129, 0.5); border-radius: 14px;
+      padding: 24px 18px; text-align: center; cursor: pointer;
+      background: radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.14), rgba(2, 9, 6, 0.92));
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+    .dropzone-3d:hover, .dropzone-3d.drag {
+      border-color: #34D399; transform: translateY(-2px);
+      box-shadow: 0 18px 38px rgba(0, 0, 0, 0.55), 0 0 28px rgba(16, 185, 129, 0.24);
+      background: radial-gradient(circle at 50% 0%, rgba(34, 211, 238, 0.16), rgba(4, 18, 12, 0.95));
+    }
+    .dropzone-orb {
+      width: 54px; height: 54px; margin: 0 auto 10px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center; font-size: 24px;
+      background: radial-gradient(circle at 35% 30%, rgba(52,211,153,0.45), rgba(5, 32, 22, 0.95));
+      border: 1.5px solid rgba(52, 211, 153, 0.65);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.35);
+    }
+    .verdict-banner {
+      border-radius: 14px; padding: 18px 20px; margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+      border: 1.5px solid rgba(16, 185, 129, 0.5);
+      background: linear-gradient(145deg, rgba(8, 34, 22, 0.9), rgba(2, 11, 7, 0.96));
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.52);
+    }
+    .verdict-banner.suspicious {
+      border-color: rgba(250, 204, 21, 0.65);
+      background: linear-gradient(145deg, rgba(44, 32, 6, 0.88), rgba(14, 10, 2, 0.96));
+    }
+    .verdict-banner.malicious {
+      border-color: rgba(248, 113, 113, 0.75);
+      background: linear-gradient(145deg, rgba(54, 10, 14, 0.9), rgba(16, 3, 5, 0.96));
+      box-shadow: 0 16px 38px rgba(248, 113, 113, 0.18);
+    }
+    .verdict-title { font-size: 22px; font-weight: 900; letter-spacing: 0.3px; }
+    .risk-meter { width: 100%; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 8px; }
+    .risk-fill { height: 100%; border-radius: 99px; transition: width 0.4s ease; }
+    .chip-mini {
+      background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #8AB09B;
+      border-radius: 999px; padding: 4px 10px; font-size: 11px; font-family: ui-monospace, monospace; cursor: pointer;
+    }
+    .chip-mini:hover { color: #34D399; border-color: #34D399; background: rgba(16,185,129,0.18); }
   </style>
 </head>
 <body>
@@ -913,6 +1447,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       <button class="tab active" data-tab="fleet">☁️ Cloud Fleet 3D</button>
       <button class="tab" data-tab="downloads">⬇ Portable Vault</button>
       <button class="tab" data-tab="webscan">🌐 Online Web Scanner</button>
+      <button class="tab" data-tab="virus">🛡️ Virus &amp; URL Scanner</button>
     </div>
 
     <section id="tab-fleet" class="panel active">
@@ -978,6 +1513,65 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         </div>
         <div id="webScanOut" style="margin-top:12px;"></div>
       </div>
+    </section>
+
+    <section id="tab-virus" class="panel">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between;">
+          <div>
+            <div class="plat">MULTI-LAYER THREAT INTELLIGENCE · PRIVACY-FIRST ISOLATED SESSION</div>
+            <div class="title">Virus, Malware &amp; Phishing URL / File Scanner</div>
+            <div class="notes">Combines <strong>Cloudflare 1.1.1.2 Malware DNS</strong>, <strong>RDAP Domain Age</strong>, <strong>Phishing &amp; Redirect Heuristics</strong>, and <strong>100% Local Browser Static Forensics</strong> (SHA-256, Magic Bytes, PDF/Macro/PowerShell inspection &amp; Shannon Entropy). Nothing is saved globally.</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            <span class="pill online">● NATIVE ENGINE ACTIVE</span>
+            <span class="pill ${serverVtConfigured ? "online" : "low"}" id="vtBadge">${serverVtConfigured ? "● VIRUSTOTAL 70+ AV ACTIVE" : "○ VIRUSTOTAL OPTIONAL"}</span>
+          </div>
+        </div>
+        <details style="margin-top:8px;">
+          <summary style="cursor:pointer; font-size:12px; color:#7EA592;">Optional: Connect Free VirusTotal API Key (70+ Antivirus Engines · 500 lookups/day · session-only)</summary>
+          <div class="row" style="margin-top:8px;">
+            <input id="vtSessionKey" class="inp" type="password" placeholder="${serverVtConfigured ? "Server VIRUSTOTAL_API_KEY already active (override optional)" : "Paste free VirusTotal API key (never stored on server)"}" />
+            <a class="btn sec sm" href="https://www.virustotal.com/gui/my-apikey" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Get Free VT Key ↗</a>
+          </div>
+        </details>
+      </div>
+
+      <div class="threat-grid">
+        <div class="card tilt-3d">
+          <div class="plat">🔗 URL &amp; PHISHING ANALYZER</div>
+          <div class="title">Scan Suspicious Link or Domain</div>
+          <div class="notes">Inspects links safely without executing JavaScript: checks Cloudflare Malware/Phishing blocklist, domain age, brand impersonation, Punycode spoofing, redirect chain &amp; executable downloads.</div>
+          <div class="row" style="margin-top:4px;">
+            <input id="threatUrlInput" class="inp" type="text" placeholder="https://suspicious-link.example/login" />
+            <button class="btn" type="button" id="btnScanThreatUrl" onclick="runThreatUrlScan()">🛡️ Scan URL</button>
+          </div>
+          <div class="row" style="gap:6px; margin-top:2px;">
+            <span class="muted">Quick test:</span>
+            <button type="button" class="chip-mini" onclick="testThreatUrl('https://jeannevesit.com')">jeannevesit.com</button>
+            <button type="button" class="chip-mini" onclick="testThreatUrl('https://cloudflare.com')">cloudflare.com</button>
+            <button type="button" class="chip-mini" onclick="testThreatUrl('http://paypal-secure-verify.xyz/invoice.pdf.exe')">Simulated phishing URL</button>
+          </div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat">📁 ZERO-UPLOAD FILE &amp; HASH ANALYZER</div>
+          <div class="title">Inspect File Locally (Zero Upload by Default)</div>
+          <div class="notes">SHA-256 hash &amp; static malware inspection run <strong>100% inside your browser</strong> — your file never leaves your PC unless you explicitly choose VirusTotal Deep Upload.</div>
+          <input type="file" id="threatFileInput" style="display:none;" />
+          <div class="dropzone-3d" id="threatDropzone" onclick="document.getElementById('threatFileInput').click()">
+            <div class="dropzone-orb">🧬</div>
+            <div style="font-weight:700; font-size:14px;">Drop any file here or click to select</div>
+            <div class="muted" style="margin-top:4px;">.exe · .pdf · .zip · .dmg · .docm · .ps1 · .apk · .js · any file</div>
+          </div>
+          <div class="row" style="margin-top:4px;">
+            <input id="threatHashInput" class="inp" type="text" placeholder="Or paste a 64-char SHA-256 file hash directly…" />
+            <button class="btn sec sm" type="button" id="btnScanThreatHash" onclick="runManualHashLookup()">🔎 Check Hash</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="threatResult"></div>
     </section>
   </div>
 
@@ -1268,6 +1862,423 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       } else if (btn.dataset.rmHost) {
         removeHost(btn.dataset.rmHost);
       }
+    });
+
+    // =========================================================================
+    // Virus & URL Threat Scanner Frontend (Local Browser Forensics + Cloud API)
+    // =========================================================================
+    window._lastAnalyzedFile = null;
+    window._lastThreatReportText = '';
+
+    function getSessionVtKey() {
+      return (document.getElementById('vtSessionKey')?.value || '').trim();
+    }
+
+    function testThreatUrl(u) {
+      const inp = document.getElementById('threatUrlInput');
+      if (inp) { inp.value = u; runThreatUrlScan(); }
+    }
+
+    function renderVtPanel(vt, allowDeepUpload) {
+      if (!vt) return '';
+      let body = '';
+      if (vt.status === 'found') {
+        const ratio = vt.malicious + ' / ' + vt.total_engines + ' malicious' + (vt.suspicious ? ' · ' + vt.suspicious + ' suspicious' : '');
+        const enginesHtml = (vt.flagging_engines && vt.flagging_engines.length > 0)
+          ? '<div style="margin-top:8px;">' + vt.flagging_engines.map((e) =>
+              '<span class="pill ' + (e.category === 'malicious' ? 'crit' : 'med') + '" style="margin:3px 4px 0 0;">' + esc(e.engine) + ': ' + esc(e.result) + '</span>'
+            ).join('') + '</div>'
+          : '<div class="muted" style="margin-top:6px;">All ' + esc(vt.total_engines) + ' engines reported clean / undetected.</div>';
+        body = '<div class="row" style="justify-content:space-between;">' +
+          '<div><strong>' + esc(ratio) + '</strong>' + (vt.threat_label ? ' · <span class="pill crit">' + esc(vt.threat_label) + '</span>' : '') + '</div>' +
+          '<a class="btn sec sm" href="' + esc(vt.report_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open Full VirusTotal Report ↗</a>' +
+        '</div>' + enginesHtml;
+      } else {
+        const uploadBtn = (allowDeepUpload && vt.status === 'not_found' && window._lastAnalyzedFile)
+          ? '<button class="btn sm" type="button" id="btnVtDeepUpload" onclick="uploadFileToVirusTotal()">☁️ Deep Upload File to VirusTotal (≤24 MB)</button>'
+          : '';
+        body = '<div class="row" style="justify-content:space-between; gap:10px;">' +
+          '<div class="muted">' + esc(vt.note || 'VirusTotal status: ' + vt.status) + '</div>' +
+          '<div class="row" style="gap:6px;">' + uploadBtn +
+            '<a class="btn sec sm" href="' + esc(vt.report_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open on VirusTotal ↗</a>' +
+          '</div>' +
+        '</div>';
+      }
+      return '<div class="box-inner" style="margin-top:12px;"><h3>🧬 VirusTotal Multi-Engine Intelligence (70+ Antivirus Vendors)</h3>' + body + '</div>';
+    }
+
+    function verdictBadgeMeta(verdict, riskScore) {
+      if (verdict === 'malicious') {
+        return { cls: 'malicious', icon: '☣️', label: 'MALICIOUS — HIGH THREAT DETECTED', color: '#F87171', fill: 'linear-gradient(90deg, #FB923C, #F87171)', barW: Math.max(65, riskScore) };
+      }
+      if (verdict === 'suspicious') {
+        return { cls: 'suspicious', icon: '⚠️', label: 'SUSPICIOUS — EXERCISE CAUTION', color: '#FACC15', fill: 'linear-gradient(90deg, #34D399, #FACC15)', barW: Math.max(30, riskScore) };
+      }
+      return { cls: '', icon: '🛡️', label: 'CLEAN — NO THREATS DETECTED', color: '#34D399', fill: 'linear-gradient(90deg, #10B981, #22D3EE)', barW: Math.max(8, riskScore) };
+    }
+
+    async function copyThreatReport() {
+      if (!window._lastThreatReportText) return;
+      try {
+        await navigator.clipboard.writeText(window._lastThreatReportText);
+        showToast('Threat report copied to clipboard!');
+      } catch {}
+    }
+
+    async function copyLastSha256() {
+      if (!window._lastAnalyzedSha256) return;
+      try {
+        await navigator.clipboard.writeText(window._lastAnalyzedSha256);
+        showToast('SHA-256 copied to clipboard!');
+      } catch {}
+    }
+
+    async function runThreatUrlScan() {
+      const target = (document.getElementById('threatUrlInput')?.value || '').trim();
+      const out = document.getElementById('threatResult');
+      const btn = document.getElementById('btnScanThreatUrl');
+      if (!target) { showToast('Enter a URL or domain to scan.'); return; }
+      btn.disabled = true;
+      btn.textContent = 'Scanning…';
+      out.innerHTML = '<div class="card"><div class="notes">Running Cloudflare 1.1.1.2 Malware DNS, RDAP Domain Age, Phishing Heuristics &amp; Safe Redirect Inspection…</div></div>';
+      try {
+        const res = await fetch('/api/threat/url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: target, vt_key: getSessionVtKey() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'URL threat scan failed');
+        const vm = verdictBadgeMeta(data.verdict, data.risk_score);
+        const checksHtml = (data.checks || []).map((c) => {
+          const cls = c.status === 'pass' ? 'online' : c.status === 'warn' ? 'med' : 'crit';
+          return '<div class="check-row" style="align-items:center;"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div>';
+        }).join('');
+        const hopsHtml = (data.redirects && data.redirects.length > 0)
+          ? '<div class="box-inner" style="margin-top:12px;"><h3>🔀 Safe Redirect Chain (' + data.redirects.length + ' hop' + (data.redirects.length > 1 ? 's' : '') + ')</h3>' +
+            data.redirects.map((h, i) => '<div class="item"><div><span class="pill low">HOP ' + (i + 1) + ' · HTTP ' + esc(h.status) + '</span> <code>' + esc(h.url) + '</code></div></div>').join('') +
+            '</div>'
+          : '';
+        window._lastThreatReportText = [
+          'JN AI — URL Threat Report',
+          'Verdict: ' + String(data.verdict || '').toUpperCase() + ' (Risk ' + data.risk_score + '/100)',
+          'URL: ' + data.url,
+          'Final URL: ' + data.final_url,
+          'Domain: ' + data.domain + (data.domain_age_days != null ? ' (Age: ' + data.domain_age_days + ' days)' : ''),
+          'DNS IPs: ' + ((data.dns_ips || []).join(', ') || 'none'),
+          '',
+          'Checks:',
+          ...(data.checks || []).map((c) => '- [' + c.status.toUpperCase() + '] ' + c.name + ': ' + c.detail),
+        ].join('\\n');
+
+        out.innerHTML =
+          '<div class="card">' +
+            '<div class="verdict-banner ' + vm.cls + '">' +
+              '<div style="flex:1; min-width:240px;">' +
+                '<div class="plat">URL THREAT VERDICT · ' + esc(data.domain) + '</div>' +
+                '<div class="verdict-title" style="color:' + vm.color + ';">' + vm.icon + ' ' + vm.label + '</div>' +
+                '<div class="muted" style="margin-top:4px; word-break:break-all;">' + esc(data.url) + '</div>' +
+                '<div class="risk-meter"><div class="risk-fill" style="width:' + vm.barW + '%; background:' + vm.fill + ';"></div></div>' +
+              '</div>' +
+              '<div class="row" style="gap:8px;">' +
+                '<button class="btn sec sm" type="button" onclick="copyThreatReport()">📋 Copy Report</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="kpis">' +
+              '<div class="kpi"><div class="lbl">Risk Score</div><div class="val" style="color:' + vm.color + ';">' + esc(data.risk_score) + ' / 100</div></div>' +
+              '<div class="kpi"><div class="lbl">Domain Age</div><div class="val">' + (data.domain_age_days != null ? esc(data.domain_age_days) + 'd' : 'N/A') + '</div></div>' +
+              '<div class="kpi"><div class="lbl">HTTP Status</div><div class="val">' + esc(data.http_status || '—') + '</div></div>' +
+              '<div class="kpi"><div class="lbl">Content Type</div><div class="val" style="font-size:13px;word-break:break-all;">' + esc(data.content_type || '—') + '</div></div>' +
+            '</div>' +
+            '<div class="box-inner"><h3>🔍 Multi-Layer URL Security Checks</h3>' + checksHtml + '</div>' +
+            hopsHtml +
+            renderVtPanel(data.virustotal, false) +
+          '</div>';
+      } catch (e) {
+        out.innerHTML = '<div class="card"><div class="notes" style="color:#F87171;">' + esc(e.message) + '</div></div>';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🛡️ Scan URL';
+      }
+    }
+
+    function calcShannonEntropy(bytes) {
+      if (!bytes || bytes.length === 0) return 0;
+      const counts = new Uint32Array(256);
+      for (let i = 0; i < bytes.length; i++) counts[bytes[i]]++;
+      let entropy = 0;
+      const len = bytes.length;
+      for (let i = 0; i < 256; i++) {
+        if (counts[i] === 0) continue;
+        const p = counts[i] / len;
+        entropy -= p * Math.log2(p);
+      }
+      return entropy;
+    }
+
+    function detectMagicSignature(bytes) {
+      if (bytes.length < 4) return { kind: 'tiny/text', label: 'Small / Plain File', isExec: false };
+      const b0 = bytes[0], b1 = bytes[1], b2 = bytes[2], b3 = bytes[3];
+      if (b0 === 0x4D && b1 === 0x5A) return { kind: 'pe', label: 'Windows PE Executable / DLL (MZ)', isExec: true };
+      if (b0 === 0x7F && b1 === 0x45 && b2 === 0x4C && b3 === 0x46) return { kind: 'elf', label: 'Linux / Unix ELF Binary', isExec: true };
+      if ((b0 === 0xCF && b1 === 0xFA && b2 === 0xED && b3 === 0xFE) || (b0 === 0xFE && b1 === 0xED && b2 === 0xFA && b3 === 0xCF) || (b0 === 0xCA && b1 === 0xFE && b2 === 0xBA && b3 === 0xBE)) {
+        return { kind: 'macho', label: 'macOS Mach-O Binary / Universal App', isExec: true };
+      }
+      if (b0 === 0x25 && b1 === 0x50 && b2 === 0x44 && b3 === 0x46) return { kind: 'pdf', label: 'PDF Document (%PDF-)', isExec: false };
+      if (b0 === 0x50 && b1 === 0x4B && (b2 === 0x03 || b2 === 0x05)) return { kind: 'zip', label: 'ZIP / Office OpenXML / APK / JAR Archive', isExec: false };
+      if (b0 === 0xD0 && b1 === 0xCF && b2 === 0x11 && b3 === 0xE0) return { kind: 'ole', label: 'Legacy Microsoft Office OLE Document (macro-capable)', isExec: false };
+      if (b0 === 0x89 && b1 === 0x50 && b2 === 0x4E && b3 === 0x47) return { kind: 'png', label: 'PNG Image', isExec: false };
+      if (b0 === 0xFF && b1 === 0xD8 && b2 === 0xFF) return { kind: 'jpg', label: 'JPEG Image', isExec: false };
+      if (b0 === 0x47 && b1 === 0x49 && b2 === 0x46 && b3 === 0x38) return { kind: 'gif', label: 'GIF Image', isExec: false };
+      if (b0 === 0x23 && b1 === 0x21) return { kind: 'script', label: 'Unix Shell Script (#!)', isExec: true };
+      if (b0 === 0x4C && b1 === 0x00 && b2 === 0x00 && b3 === 0x00) return { kind: 'lnk', label: 'Windows Shortcut (.lnk)', isExec: true };
+      return { kind: 'other', label: 'Text / Generic Binary', isExec: false };
+    }
+
+    async function analyzeLocalFile(file) {
+      if (!file) return;
+      window._lastAnalyzedFile = file;
+      const out = document.getElementById('threatResult');
+      out.innerHTML = '<div class="card"><div class="notes">🔒 Computing SHA-256 &amp; running local static malware forensics on <strong>' + esc(file.name) + '</strong> (0 bytes uploaded)…</div></div>';
+      try {
+        const buf = await file.arrayBuffer();
+        const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+        const sha256 = Array.from(new Uint8Array(hashBuf), (b) => b.toString(16).padStart(2, '0')).join('');
+        document.getElementById('threatHashInput').value = sha256;
+
+        const sampleSlice = new Uint8Array(buf.slice(0, Math.min(buf.byteLength, 2 * 1024 * 1024)));
+        const magic = detectMagicSignature(sampleSlice);
+        const entropy = calcShannonEntropy(sampleSlice);
+        const nameLower = file.name.toLowerCase();
+        const ext = nameLower.includes('.') ? nameLower.split('.').pop() : '';
+
+        const checks = [];
+        let risk = 0;
+
+        // 1. Double-extension spoofing (e.g. invoice.pdf.exe)
+        if (/\\.(pdf|doc|docx|xls|xlsx|jpg|jpeg|png|txt|mp4)\\.(exe|scr|bat|cmd|ps1|vbs|js|hta|lnk|msi|com|pif)$/i.test(file.name)) {
+          risk += 65;
+          checks.push({ name: 'Double-Extension Masquerading', status: 'fail', detail: 'Filename "' + file.name + '" hides an executable behind a harmless document/image extension!' });
+        } else {
+          checks.push({ name: 'Filename Extension Hygiene', status: 'pass', detail: 'No double-extension spoofing pattern detected.' });
+        }
+
+        // 2. Magic Bytes vs Extension Spoofing
+        const harmlessExts = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'txt', 'csv', 'mp3', 'mp4', 'docx', 'xlsx', 'pptx'];
+        if (magic.isExec && harmlessExts.includes(ext)) {
+          risk += 75;
+          checks.push({ name: 'Magic Bytes Mismatch (Spoofed Binary)', status: 'fail', detail: 'CRITICAL: Extension is ".' + ext + '" but actual binary header is ' + magic.label + '!' });
+        } else {
+          checks.push({ name: 'Binary Header / Magic Bytes', status: magic.isExec ? 'warn' : 'pass', detail: 'Detected format: ' + magic.label + (magic.isExec ? ' (executable format — verify publisher before running).' : '.') });
+          if (magic.isExec) risk += 15;
+        }
+
+        // 3. High-risk file types
+        const highRiskExts = ['exe', 'dll', 'scr', 'bat', 'cmd', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'hta', 'lnk', 'msi', 'docm', 'xlsm', 'pptm', 'iso', 'img', 'apk'];
+        if (highRiskExts.includes(ext)) {
+          risk += 20;
+          checks.push({ name: 'High-Risk File Format', status: 'warn', detail: '".' + ext + '" files can execute code or macros directly on your operating system.' });
+        }
+
+        // 4. Static Embedded Payload / Malicious Pattern Scan (first 1 MB as Latin-1 text)
+        const textSample = new TextDecoder('latin1').decode(sampleSlice.subarray(0, Math.min(sampleSlice.length, 1024 * 1024)));
+        const indicators = [];
+        if (magic.kind === 'pdf' || ext === 'pdf') {
+          if (/\\/JavaScript\\b|\\/JS\\b/.test(textSample)) indicators.push('Embedded PDF JavaScript (/JavaScript)');
+          if (/\\/OpenAction\\b|\\/AA\\b/.test(textSample)) indicators.push('PDF Auto-Action (/OpenAction)');
+          if (/\\/Launch\\b/.test(textSample)) indicators.push('PDF External Command Launch (/Launch)');
+          if (/\\/EmbeddedFile\\b/.test(textSample)) indicators.push('PDF Embedded File payload (/EmbeddedFile)');
+        }
+        if (magic.kind === 'ole' || ['docm', 'xlsm', 'pptm', 'doc', 'xls'].includes(ext)) {
+          if (/vbaProject\\.bin|AutoOpen|Document_Open|Workbook_Open/i.test(textSample)) indicators.push('Office Auto-Run VBA Macro (AutoOpen/vbaProject)');
+        }
+        if (['ps1', 'bat', 'cmd', 'vbs', 'js', 'jse', 'hta', 'sh', 'txt', 'html', 'htm', 'svg'].includes(ext) || magic.kind === 'script') {
+          if (/powershell[^\\n]{0,80}(-enc|-encodedcommand|downloadstring|invoke-expression|\\biex\\b|bypass)/i.test(textSample)) indicators.push('Obfuscated PowerShell downloader/execution');
+          if (/wscript\\.shell|shell\\.application|mshta\\b|certutil\\s+-urlcache|bitsadmin/i.test(textSample)) indicators.push('Windows LOLBin / Script Host dropper pattern');
+          if (/eval\\s*\\(\\s*(atob|unescape|String\\.fromCharCode)/i.test(textSample)) indicators.push('Obfuscated JavaScript eval() payload');
+        }
+        if (magic.kind === 'zip' && /vbaProject\\.bin/i.test(textSample)) {
+          indicators.push('Embedded Office VBA Macro inside OpenXML archive (vbaProject.bin)');
+        }
+
+        if (indicators.length > 0) {
+          risk += Math.min(55, 25 + indicators.length * 15);
+          checks.push({ name: 'Embedded Malicious Pattern Scan', status: 'fail', detail: 'Suspicious active indicators found: ' + indicators.join(' · ') });
+        } else {
+          checks.push({ name: 'Embedded Payload / Script Scan', status: 'pass', detail: 'No suspicious PDF JavaScript, auto-run VBA macros, or dropper script patterns found.' });
+        }
+
+        // 5. Shannon Entropy check
+        const entropyRounded = entropy.toFixed(2);
+        if (magic.isExec && entropy > 7.35) {
+          risk += 18;
+          checks.push({ name: 'Shannon Entropy (Packer Detection)', status: 'warn', detail: 'High entropy (' + entropyRounded + ' / 8.00 bits/byte) on executable — may be packed, obfuscated, or encrypted.' });
+        } else {
+          checks.push({ name: 'Shannon Entropy', status: 'pass', detail: entropyRounded + ' / 8.00 bits/byte (normal for this file format).' });
+        }
+
+        // 6. Privacy-First Cloud SHA-256 Hash Lookup (ONLY the 64-char hash is sent — zero file bytes!)
+        const hashRes = await fetch('/api/threat/hash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sha256, filename: file.name, size_bytes: file.size, vt_key: getSessionVtKey() }),
+        });
+        const hashData = await hashRes.json();
+        const vt = hashData.virustotal;
+        if (vt && vt.status === 'found') {
+          if (vt.malicious > 0) {
+            risk = Math.max(risk, 80 + Math.min(20, vt.malicious * 3));
+            checks.unshift({ name: 'VirusTotal 70+ Antivirus Engines', status: 'fail', detail: vt.malicious + ' / ' + vt.total_engines + ' antivirus vendors flagged this SHA-256 as MALICIOUS!' });
+          } else if (vt.suspicious > 0) {
+            risk = Math.max(risk, 45);
+            checks.unshift({ name: 'VirusTotal 70+ Antivirus Engines', status: 'warn', detail: vt.suspicious + ' / ' + vt.total_engines + ' vendors flagged this SHA-256 as suspicious.' });
+          } else {
+            checks.unshift({ name: 'VirusTotal 70+ Antivirus Engines', status: 'pass', detail: '0 / ' + vt.total_engines + ' antivirus vendors detected malware for this SHA-256.' });
+          }
+        }
+
+        risk = Math.max(0, Math.min(100, risk));
+        const verdict = (vt && vt.malicious > 0) || risk >= 60 ? 'malicious' : ((vt && vt.suspicious > 0) || risk >= 25 ? 'suspicious' : 'clean');
+        renderFileVerdict({ filename: file.name, sizeBytes: file.size, sha256, magicLabel: magic.label, entropy: entropyRounded, risk, verdict, checks, vt, allowDeepUpload: true });
+      } catch (e) {
+        out.innerHTML = '<div class="card"><div class="notes" style="color:#F87171;">Error analyzing file: ' + esc(e.message) + '</div></div>';
+      }
+    }
+
+    async function runManualHashLookup() {
+      const sha256 = (document.getElementById('threatHashInput')?.value || '').trim().toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(sha256)) {
+        showToast('Enter a valid 64-character SHA-256 hash.');
+        return;
+      }
+      window._lastAnalyzedFile = null;
+      const out = document.getElementById('threatResult');
+      out.innerHTML = '<div class="card"><div class="notes">Querying SHA-256 threat intelligence…</div></div>';
+      try {
+        const res = await fetch('/api/threat/hash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sha256, vt_key: getSessionVtKey() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Hash lookup failed');
+        const vt = data.virustotal;
+        const checks = [];
+        let risk = 0;
+        if (vt && vt.status === 'found') {
+          if (vt.malicious > 0) {
+            risk = Math.min(100, 75 + vt.malicious * 3);
+            checks.push({ name: 'VirusTotal 70+ Antivirus Engines', status: 'fail', detail: vt.malicious + ' / ' + vt.total_engines + ' vendors flagged this hash as MALICIOUS.' });
+          } else if (vt.suspicious > 0) {
+            risk = 45;
+            checks.push({ name: 'VirusTotal 70+ Antivirus Engines', status: 'warn', detail: vt.suspicious + ' / ' + vt.total_engines + ' vendors flagged this hash as suspicious.' });
+          } else {
+            checks.push({ name: 'VirusTotal 70+ Antivirus Engines', status: 'pass', detail: '0 / ' + vt.total_engines + ' vendors flagged this hash.' });
+          }
+        } else {
+          checks.push({ name: 'SHA-256 Threat Lookup', status: 'pass', detail: vt?.note || 'Hash lookup finished.' });
+        }
+        const verdict = (vt && vt.malicious > 0) ? 'malicious' : ((vt && vt.suspicious > 0) ? 'suspicious' : 'clean');
+        renderFileVerdict({ filename: 'SHA-256 Hash Lookup', sizeBytes: null, sha256, magicLabel: vt?.type_description || 'Hash Only', entropy: '—', risk, verdict, checks, vt, allowDeepUpload: false });
+      } catch (e) {
+        out.innerHTML = '<div class="card"><div class="notes" style="color:#F87171;">' + esc(e.message) + '</div></div>';
+      }
+    }
+
+    function renderFileVerdict(info) {
+      const out = document.getElementById('threatResult');
+      const vm = verdictBadgeMeta(info.verdict, info.risk);
+      const checksHtml = (info.checks || []).map((c) => {
+        const cls = c.status === 'pass' ? 'online' : c.status === 'warn' ? 'med' : 'crit';
+        return '<div class="check-row" style="align-items:center;"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div>';
+      }).join('');
+      const sizeStr = info.sizeBytes != null ? (info.sizeBytes >= 1048576 ? (info.sizeBytes / 1048576).toFixed(2) + ' MB' : (info.sizeBytes / 1024).toFixed(1) + ' KB') : 'Hash Only';
+      window._lastThreatReportText = [
+        'JN AI — File Forensics & Virus Report',
+        'Verdict: ' + info.verdict.toUpperCase() + ' (Risk ' + info.risk + '/100)',
+        'File: ' + info.filename + ' (' + sizeStr + ')',
+        'Format: ' + info.magicLabel + ' · Entropy: ' + info.entropy,
+        'SHA-256: ' + info.sha256,
+        '',
+        'Checks:',
+        ...(info.checks || []).map((c) => '- [' + c.status.toUpperCase() + '] ' + c.name + ': ' + c.detail),
+      ].join('\\n');
+      window._lastAnalyzedSha256 = info.sha256;
+
+      out.innerHTML =
+        '<div class="card">' +
+          '<div class="verdict-banner ' + vm.cls + '">' +
+            '<div style="flex:1; min-width:240px;">' +
+              '<div class="plat">FILE FORENSICS &amp; THREAT VERDICT · 100% LOCAL HASHING</div>' +
+              '<div class="verdict-title" style="color:' + vm.color + ';">' + vm.icon + ' ' + vm.label + '</div>' +
+              '<div class="muted" style="margin-top:4px;">' + esc(info.filename) + ' · ' + esc(sizeStr) + '</div>' +
+              '<div class="risk-meter"><div class="risk-fill" style="width:' + vm.barW + '%; background:' + vm.fill + ';"></div></div>' +
+            '</div>' +
+            '<div class="row" style="gap:8px;">' +
+              '<button class="btn sec sm" type="button" onclick="copyThreatReport()">📋 Copy Report</button>' +
+              '<a class="btn sec sm" href="https://bazaar.abuse.ch/browse.php?search=sha256%3A' + esc(info.sha256) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">MalwareBazaar ↗</a>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpis">' +
+            '<div class="kpi"><div class="lbl">Risk Score</div><div class="val" style="color:' + vm.color + ';">' + esc(info.risk) + ' / 100</div></div>' +
+            '<div class="kpi"><div class="lbl">Detected Format</div><div class="val" style="font-size:13px;">' + esc(info.magicLabel) + '</div></div>' +
+            '<div class="kpi"><div class="lbl">Shannon Entropy</div><div class="val">' + esc(info.entropy) + '</div></div>' +
+            '<div class="kpi"><div class="lbl">File Size</div><div class="val" style="font-size:16px;">' + esc(sizeStr) + '</div></div>' +
+          '</div>' +
+          '<div class="tip" style="margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">' +
+            '<span><strong>SHA-256:</strong> <code>' + esc(info.sha256) + '</code></span>' +
+            '<button class="btn sec sm" type="button" onclick="copyLastSha256()">📋 Copy Hash</button>' +
+          '</div>' +
+          '<div class="box-inner"><h3>🔬 Static Malware &amp; Threat Checks</h3>' + checksHtml + '</div>' +
+          renderVtPanel(info.vt, info.allowDeepUpload) +
+        '</div>';
+    }
+
+    async function uploadFileToVirusTotal() {
+      const file = window._lastAnalyzedFile;
+      if (!file) return;
+      if (file.size > 24 * 1024 * 1024) { showToast('Max deep upload size is 24 MB.'); return; }
+      if (!confirm('Upload "' + file.name + '" to VirusTotal (public malware sandbox) for a 70+ AV engine scan? Do not upload confidential documents.')) return;
+      const btn = document.getElementById('btnVtDeepUpload');
+      if (btn) { btn.disabled = true; btn.textContent = 'Uploading…'; }
+      try {
+        const fd = new FormData();
+        fd.append('file', file, file.name);
+        const vtKey = getSessionVtKey();
+        const res = await fetch('/api/threat/upload', {
+          method: 'POST',
+          headers: vtKey ? { 'X-VT-Key': vtKey } : {},
+          body: fd,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'VirusTotal upload failed');
+        showToast('Submitted to VirusTotal! Re-check the hash in ~15 seconds for full 70+ AV results.');
+        if (btn) btn.textContent = '✓ Submitted (Check in ~15s)';
+      } catch (e) {
+        showToast('Upload error: ' + e.message);
+        if (btn) { btn.disabled = false; btn.textContent = '☁️ Deep Upload File to VirusTotal (≤24 MB)'; }
+      }
+    }
+
+    const threatDropzone = document.getElementById('threatDropzone');
+    const threatFileInput = document.getElementById('threatFileInput');
+    if (threatDropzone && threatFileInput) {
+      threatFileInput.addEventListener('change', (ev) => {
+        if (ev.target.files && ev.target.files[0]) analyzeLocalFile(ev.target.files[0]);
+      });
+      threatDropzone.addEventListener('dragover', (e) => { e.preventDefault(); threatDropzone.classList.add('drag'); });
+      threatDropzone.addEventListener('dragleave', () => threatDropzone.classList.remove('drag'));
+      threatDropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        threatDropzone.classList.remove('drag');
+        if (e.dataTransfer?.files?.[0]) analyzeLocalFile(e.dataTransfer.files[0]);
+      });
+    }
+    document.getElementById('threatUrlInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runThreatUrlScan(); }
+    });
+    document.getElementById('threatHashInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runManualHashLookup(); }
     });
 
     // Interactive 3D Hero Rig Mouse Tilt + Live Host Telemetry Binding
@@ -1600,6 +2611,72 @@ export default {
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Auto-fix failed" }, 400);
       }
+    }
+
+    if (url.pathname === "/api/threat/url" && request.method === "POST") {
+      let body: { url?: string; vt_key?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const vtKey = String(body.vt_key ?? "").trim() || String(env.VIRUSTOTAL_API_KEY ?? "").trim();
+      try {
+        const result = await runUrlThreatScan(String(body.url ?? ""), vtKey);
+        return jsonResponse(result);
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "URL threat scan failed" }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/threat/hash" && request.method === "POST") {
+      let body: { sha256?: string; filename?: string; size_bytes?: number; vt_key?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const sha256 = String(body.sha256 ?? "").trim().toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(sha256)) {
+        return jsonResponse({ error: "Valid 64-character SHA-256 hex hash required." }, 400);
+      }
+      const vtKey = String(body.vt_key ?? "").trim() || String(env.VIRUSTOTAL_API_KEY ?? "").trim();
+      const virustotal = await queryVirusTotalHash(sha256, vtKey);
+      return jsonResponse({
+        sha256,
+        vt_configured: Boolean(vtKey),
+        virustotal,
+        scanned_at: new Date().toISOString(),
+      });
+    }
+
+    if (url.pathname === "/api/threat/upload" && request.method === "POST") {
+      const vtKey = (request.headers.get("X-VT-Key") ?? "").trim() || String(env.VIRUSTOTAL_API_KEY ?? "").trim();
+      if (!vtKey) {
+        return jsonResponse({ error: "VirusTotal API key required for deep file upload. Paste a free key above or configure VIRUSTOTAL_API_KEY." }, 400);
+      }
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return jsonResponse({ error: "Invalid multipart form upload." }, 400);
+      }
+      const file = form.get("file");
+      if (!(file instanceof File) || file.size === 0 || file.size > 24 * 1024 * 1024) {
+        return jsonResponse({ error: "File must be between 1 byte and 24 MB." }, 400);
+      }
+      const outForm = new FormData();
+      outForm.append("file", file, file.name);
+      const vtRes = await fetch("https://www.virustotal.com/api/v3/files", {
+        method: "POST",
+        headers: { "x-apikey": vtKey, Accept: "application/json" },
+        body: outForm,
+      });
+      if (!vtRes.ok) {
+        return jsonResponse({ error: `VirusTotal upload failed with HTTP ${vtRes.status}` }, 502);
+      }
+      const vtJson = (await vtRes.json()) as { data?: { id?: string } };
+      return jsonResponse({ ok: true, analysis_id: vtJson.data?.id ?? "" });
     }
 
     if (url.pathname.startsWith("/download/") && request.method === "GET") {
