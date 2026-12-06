@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -106,6 +108,18 @@ func main() {
 		fmt.Println("[JN Rescue AI] Continuing in standard user mode.")
 	}
 
+	// Auto-start portable USB llama-server in the background (zero installation on target PC/Mac!)
+	startPortableUSBLLM()
+	defer stopPortableUSBLLM()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		stopPortableUSBLLM()
+		os.Exit(0)
+	}()
+
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	url := "http://" + addr
 
@@ -127,11 +141,12 @@ func main() {
 		stateMu.RLock()
 		defer stateMu.RUnlock()
 		writeJSON(w, 200, map[string]any{
-			"report":    latestReport,
-			"history":   auditHistory,
-			"local_llm": detectLocalLLM(),
-			"is_admin":  isElevated(),
-			"online":    checkInternetOnline(),
+			"report":       latestReport,
+			"history":      auditHistory,
+			"local_llm":    detectLocalLLM(),
+			"portable_llm": portableLLMInfo(),
+			"is_admin":     isElevated(),
+			"online":       checkInternetOnline(),
 		})
 	})
 
@@ -199,27 +214,38 @@ func main() {
 			localURL := req.LocalURL
 			model := req.Model
 			if localURL == "" {
-				detected := detectLocalLLM()
-				if strings.Contains(detected, "8081") {
-					localURL = "http://127.0.0.1:8081/v1/chat/completions"
+				if isLlamaHealthOK(portableLLM.port) {
+					localURL = fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", portableLLM.port)
 					if model == "" {
-						model = "local-model"
+						model = portableLLM.modelName
+						if model == "" {
+							model = "local-model"
+						}
 					}
-				} else if strings.Contains(detected, "11434") {
-					localURL = "http://127.0.0.1:11434/v1/chat/completions"
-					if model == "" {
-						model = "qwen2.5:3b"
-					}
-				} else if strings.Contains(detected, "1234") {
-					localURL = "http://127.0.0.1:1234/v1/chat/completions"
-					if model == "" {
-						model = "local-model"
+				} else {
+					detected := detectLocalLLM()
+					if strings.Contains(detected, "11434") {
+						localURL = "http://127.0.0.1:11434/v1/chat/completions"
+						if model == "" {
+							model = "qwen2.5:3b"
+						}
+					} else if strings.Contains(detected, "1234") {
+						localURL = "http://127.0.0.1:1234/v1/chat/completions"
+						if model == "" {
+							model = "local-model"
+						}
 					}
 				}
 			}
 			if localURL != "" {
 				if ans, err := askLocalOpenAICompat(localURL, model, sysCtx, req); err == nil {
-					writeJSON(w, 200, map[string]string{"provider": "Local Offline LLM", "answer": ans})
+					provider := "USB Portable AI (100% Offline)"
+					if strings.Contains(localURL, "11434") {
+						provider = "Ollama (Local)"
+					} else if strings.Contains(localURL, "1234") {
+						provider = "LM Studio (Local)"
+					}
+					writeJSON(w, 200, map[string]string{"provider": provider, "answer": ans})
 					return
 				}
 			}

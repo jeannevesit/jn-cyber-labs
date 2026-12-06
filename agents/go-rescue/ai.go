@@ -7,7 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,8 +22,14 @@ type ChatAttachment struct {
 	DataBase64 string `json:"data_base64"`
 }
 
+type ChatTurn struct {
+	Role    string `json:"role"` // "user" | "assistant"
+	Content string `json:"content"`
+}
+
 type ChatRequest struct {
 	Question   string          `json:"question"`
+	History    []ChatTurn      `json:"history,omitempty"`
 	Mode       string          `json:"mode"` // auto | offline | local_llm | gemini
 	GeminiKey  string          `json:"gemini_key"`
 	LocalURL   string          `json:"local_url"`
@@ -26,13 +37,222 @@ type ChatRequest struct {
 	Attachment *ChatAttachment `json:"attachment,omitempty"`
 }
 
+type PortableLLMState struct {
+	mu          sync.Mutex
+	cmd         *exec.Cmd
+	status      string // "not_found" | "starting" | "ready" | "error"
+	modelName   string
+	serverPath  string
+	lastError   string
+	port        int
+}
+
+var portableLLM = &PortableLLMState{
+	status: "not_found",
+	port:   8081,
+}
+
+func usbRootCandidates() []string {
+	d := exeDir()
+	return []string{
+		d,
+		filepath.Clean(filepath.Join(d, "..", "..", "..")), // macOS .app/Contents/Resources -> parent folder
+		".",
+	}
+}
+
+func findPortableLLMBinaryAndModel() (string, string, string) {
+	var subDir, binName string
+	switch runtime.GOOS {
+	case "windows":
+		if runtime.GOARCH == "arm64" {
+			subDir = "win-arm64"
+		} else {
+			subDir = "win-x64"
+		}
+		binName = "llama-server.exe"
+	case "darwin":
+		subDir = "mac-arm64"
+		binName = "llama-server"
+	default:
+		subDir = "linux-x64"
+		binName = "llama-server"
+	}
+
+	for _, root := range usbRootCandidates() {
+		llmDir := filepath.Join(root, "LLM")
+		modelsDir := filepath.Join(llmDir, "models")
+		binRoot := filepath.Join(llmDir, subDir)
+
+		var foundModel string
+		if entries, err := os.ReadDir(modelsDir); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".gguf") && !strings.HasPrefix(e.Name(), "._") {
+					foundModel = filepath.Join(modelsDir, e.Name())
+					break
+				}
+			}
+		}
+		if foundModel == "" {
+			continue
+		}
+
+		// Walk binRoot up to 2 levels in case tar.gz extracted into a subfolder (e.g. build/bin/llama-server)
+		var foundBin string
+		_ = filepath.WalkDir(binRoot, func(path string, d os.DirEntry, err error) error {
+			if err != nil || foundBin != "" {
+				return nil
+			}
+			if !d.IsDir() && strings.EqualFold(d.Name(), binName) {
+				foundBin = path
+			}
+			return nil
+		})
+		if foundBin != "" {
+			return foundBin, foundModel, filepath.Base(foundModel)
+		}
+	}
+	return "", "", ""
+}
+
+func startPortableUSBLLM() {
+	portableLLM.mu.Lock()
+	if portableLLM.cmd != nil {
+		portableLLM.mu.Unlock()
+		return
+	}
+	binPath, modelPath, modelName := findPortableLLMBinaryAndModel()
+	if binPath == "" || modelPath == "" {
+		portableLLM.status = "not_found"
+		portableLLM.mu.Unlock()
+		return
+	}
+
+	// If something is already healthy on port 8081, reuse it
+	if isLlamaHealthOK(portableLLM.port) {
+		portableLLM.status = "ready"
+		portableLLM.modelName = modelName
+		portableLLM.serverPath = binPath
+		portableLLM.mu.Unlock()
+		return
+	}
+
+	portableLLM.status = "starting"
+	portableLLM.modelName = modelName
+	portableLLM.serverPath = binPath
+
+	threads := runtime.NumCPU() - 1
+	if threads < 2 {
+		threads = 2
+	}
+	if threads > 8 {
+		threads = 8
+	}
+
+	cmd := exec.Command(
+		binPath,
+		"-m", modelPath,
+		"--host", "127.0.0.1",
+		"--port", fmt.Sprintf("%d", portableLLM.port),
+		"--ctx-size", "4096",
+		"--threads", fmt.Sprintf("%d", threads),
+	)
+	cmd.Dir = filepath.Dir(binPath)
+	// Ensure macOS finds adjacent dylibs inside the portable folder
+	if runtime.GOOS == "darwin" {
+		cmd.Env = append(os.Environ(), "DYLD_LIBRARY_PATH="+filepath.Dir(binPath))
+	}
+
+	logPath := filepath.Join(os.TempDir(), "jn-rescue-llama.log")
+	if lf, err := os.Create(logPath); err == nil {
+		cmd.Stdout = lf
+		cmd.Stderr = lf
+	}
+
+	if err := cmd.Start(); err != nil {
+		portableLLM.status = "error"
+		portableLLM.lastError = err.Error()
+		portableLLM.mu.Unlock()
+		fmt.Printf("[Portable LLM] Failed to start %s: %v\n", binPath, err)
+		return
+	}
+
+	portableLLM.cmd = cmd
+	portableLLM.mu.Unlock()
+	fmt.Printf("[Portable LLM] Loading %s from USB on http://127.0.0.1:%d ...\n", modelName, portableLLM.port)
+
+	// Poll /health in background until model finishes loading into RAM
+	go func() {
+		deadline := time.Now().Add(90 * time.Second)
+		for time.Now().Before(deadline) {
+			if isLlamaHealthOK(portableLLM.port) {
+				portableLLM.mu.Lock()
+				portableLLM.status = "ready"
+				portableLLM.mu.Unlock()
+				fmt.Printf("[Portable LLM] READY! Running %s 100%% offline from USB.\n", modelName)
+				return
+			}
+			time.Sleep(800 * time.Millisecond)
+		}
+		portableLLM.mu.Lock()
+		if portableLLM.status == "starting" {
+			portableLLM.status = "error"
+			portableLLM.lastError = "Timed out waiting for portable llama-server to load model."
+		}
+		portableLLM.mu.Unlock()
+	}()
+}
+
+func stopPortableUSBLLM() {
+	portableLLM.mu.Lock()
+	defer portableLLM.mu.Unlock()
+	if portableLLM.cmd != nil && portableLLM.cmd.Process != nil {
+		_ = portableLLM.cmd.Process.Kill()
+		portableLLM.cmd = nil
+	}
+}
+
+func isLlamaHealthOK(port int) bool {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == 200
+}
+
+func portableLLMInfo() map[string]string {
+	portableLLM.mu.Lock()
+	defer portableLLM.mu.Unlock()
+	return map[string]string{
+		"status": portableLLM.status,
+		"model":  portableLLM.modelName,
+		"error":  portableLLM.lastError,
+	}
+}
+
 func detectLocalLLM() string {
+	portableLLM.mu.Lock()
+	st := portableLLM.status
+	mName := portableLLM.modelName
+	portableLLM.mu.Unlock()
+
+	if st == "ready" || isLlamaHealthOK(8081) {
+		if mName != "" {
+			return fmt.Sprintf("USB Portable AI (%s · 100%% Offline)", mName)
+		}
+		return "USB Portable llama.cpp (localhost:8081)"
+	}
+	if st == "starting" {
+		return fmt.Sprintf("Loading USB Portable AI (%s)...", mName)
+	}
+
 	client := &http.Client{Timeout: 650 * time.Millisecond}
 	endpoints := []struct {
 		label string
 		url   string
 	}{
-		{"llama.cpp (localhost:8081)", "http://127.0.0.1:8081/v1/models"},
 		{"Ollama (localhost:11434)", "http://127.0.0.1:11434/api/tags"},
 		{"LM Studio (localhost:1234)", "http://127.0.0.1:1234/v1/models"},
 	}
@@ -57,12 +277,14 @@ func buildSystemContext(rep *TriageReport) string {
 		rep.Hostname, rep.OS, rep.Arch, rep.IsAdmin, rep.HealthScore, rep.InternetOnline)
 	fmt.Fprintf(&b, "Network: LocalIP=%s, Gateway=%s, Profile=%s, LAN Devices=%d, Risky Ports=%d.\n",
 		rep.Network.LocalIP, rep.Network.Gateway, rep.Network.NetworkType, len(rep.Network.LanDevices), len(rep.Network.ListeningRisk))
-	fmt.Fprintf(&b, "Findings (%d):\n", len(rep.Findings))
-	for i, f := range rep.Findings {
-		if i >= 20 {
-			break
+	if len(rep.Findings) > 0 {
+		fmt.Fprintf(&b, "Findings (%d):\n", len(rep.Findings))
+		for i, f := range rep.Findings {
+			if i >= 15 {
+				break
+			}
+			fmt.Fprintf(&b, "- [%s] %s (%s): %s\n", strings.ToUpper(f.Severity), f.Title, f.Category, f.Description)
 		}
-		fmt.Fprintf(&b, "- [%s] %s (%s): %s\n", strings.ToUpper(f.Severity), f.Title, f.Category, f.Description)
 	}
 	return b.String()
 }
@@ -71,11 +293,14 @@ func extractAttachmentText(att *ChatAttachment) string {
 	if att == nil || att.DataBase64 == "" {
 		return ""
 	}
+	low := strings.ToLower(att.FileName)
 	if strings.HasPrefix(att.MimeType, "text/") ||
-		strings.HasSuffix(strings.ToLower(att.FileName), ".log") ||
-		strings.HasSuffix(strings.ToLower(att.FileName), ".csv") ||
-		strings.HasSuffix(strings.ToLower(att.FileName), ".json") ||
-		strings.HasSuffix(strings.ToLower(att.FileName), ".txt") {
+		strings.HasSuffix(low, ".log") ||
+		strings.HasSuffix(low, ".csv") ||
+		strings.HasSuffix(low, ".json") ||
+		strings.HasSuffix(low, ".txt") ||
+		strings.HasSuffix(low, ".md") ||
+		strings.HasSuffix(low, ".py") {
 		raw, err := base64.StdEncoding.DecodeString(att.DataBase64)
 		if err == nil {
 			txt := string(raw)
@@ -89,7 +314,24 @@ func extractAttachmentText(att *ChatAttachment) string {
 }
 
 func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (string, error) {
-	systemMsg := "You are JN Rescue AI, a Windows/macOS security, IT troubleshooting, and Excel assistant from Jean Neves's portable JN Cyber Labs toolkit. Reply clearly in the user's language.\n\nCurrent PC Context:\n" + sysCtx
+	systemMsg := "You are JN Rescue AI, a smart, helpful general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running 100% locally from Jean Neves's portable USB toolkit. Answer any question clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer, security, or system issues.\n\nOptional PC Diagnostic Context:\n" + sysCtx
+
+	messages := []map[string]any{
+		{"role": "system", "content": systemMsg},
+	}
+	// Keep last 8 turns for natural multi-turn ChatGPT-style conversation
+	start := 0
+	if len(req.History) > 8 {
+		start = len(req.History) - 8
+	}
+	for _, turn := range req.History[start:] {
+		if turn.Role == "user" || turn.Role == "assistant" {
+			messages = append(messages, map[string]any{
+				"role":    turn.Role,
+				"content": turn.Content,
+			})
+		}
+	}
 
 	var userContent any = req.Question
 	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
@@ -102,21 +344,20 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 				{"type": "image_url", "image_url": map[string]string{"url": dataURI}},
 			}
 		} else {
-			userContent = fmt.Sprintf("%s\n\n(Note: User attached binary file '%s' of type '%s'. If you cannot read PDFs locally, suggest Gemini Cloud mode.)",
+			userContent = fmt.Sprintf("%s\n\n(User attached binary file '%s' of type '%s'. Explain if PDF/image needs Gemini Cloud mode or text export.)",
 				req.Question, req.Attachment.FileName, req.Attachment.MimeType)
 		}
 	}
+	messages = append(messages, map[string]any{"role": "user", "content": userContent})
 
 	payload := map[string]any{
-		"model": model,
-		"messages": []map[string]any{
-			{"role": "system", "content": systemMsg},
-			{"role": "user", "content": userContent},
-		},
-		"temperature": 0.3,
+		"model":       model,
+		"messages":    messages,
+		"temperature": 0.4,
+		"max_tokens":  1024,
 	}
 	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := &http.Client{Timeout: 120 * time.Second}
 	resp, err := client.Post(baseURL, "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -136,12 +377,16 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
 		return "", fmt.Errorf("unexpected response from local LLM")
 	}
-	return parsed.Choices[0].Message.Content, nil
+	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }
 
 func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error) {
 	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey
-	prompt := "You are JN Rescue AI, a portable Windows/macOS cybersecurity, IT repair, and Excel expert by Jean Neves. Reply clearly in the user's language with concrete step-by-step solutions.\n\nCurrent PC Diagnostic Context:\n" + sysCtx + "\n\nUser Question:\n" + req.Question
+	var hist strings.Builder
+	for _, turn := range req.History {
+		fmt.Fprintf(&hist, "%s: %s\n", strings.ToUpper(turn.Role), turn.Content)
+	}
+	prompt := "You are JN Rescue AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant by Jean Neves. Reply clearly in the user's language.\n\nOptional PC Context:\n" + sysCtx + "\nConversation so far:\n" + hist.String() + "\nUSER: " + req.Question
 
 	parts := []map[string]any{{"text": prompt}}
 	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
@@ -150,7 +395,6 @@ func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error)
 				"text": fmt.Sprintf("Attached file '%s':\n%s", req.Attachment.FileName, txt),
 			})
 		} else if req.Attachment.MimeType != "" {
-			// Gemini 2.5 Flash natively understands PNG, JPG, WEBP, PDF, audio, etc.!
 			parts = append(parts, map[string]any{
 				"inline_data": map[string]string{
 					"mime_type": req.Attachment.MimeType,
@@ -160,11 +404,7 @@ func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error)
 		}
 	}
 
-	payload := map[string]any{
-		"contents": []map[string]any{
-			{"parts": parts},
-		},
-	}
+	payload := map[string]any{"contents": []map[string]any{{"parts": parts}}}
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 45 * time.Second}
 	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
@@ -188,61 +428,20 @@ func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error)
 	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
 		return "", fmt.Errorf("empty Gemini response")
 	}
-	return parsed.Candidates[0].Content.Parts[0].Text, nil
+	return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), nil
 }
 
 func offlineAssistantAnswer(req ChatRequest, rep *TriageReport) string {
-	// Check if user is asking about a known Windows error code
+	info := portableLLMInfo()
+	if info["status"] == "starting" {
+		return fmt.Sprintf("Your USB Portable AI (%s) is still loading into memory (takes ~5-15 seconds on first start). Please send your message again in a few seconds!", info["model"])
+	}
 	if hint := explainKnownError(req.Question, 0); hint != "" {
-		return "Known Windows Error Analysis (Offline Knowledge Base):\n" + hint +
-			"\n\nTip: Paste a Gemini API key above (when online) or start LM Studio / Ollama locally for deeper multi-step troubleshooting."
+		return "Known Windows Error Analysis:\n" + hint
 	}
-
-	if req.Attachment != nil && req.Attachment.FileName != "" {
-		if txt := extractAttachmentText(req.Attachment); txt != "" {
-			lines := strings.Split(txt, "\n")
-			errLines := []string{}
-			for _, l := range lines {
-				low := strings.ToLower(l)
-				if strings.Contains(low, "error") || strings.Contains(low, "fail") || strings.Contains(low, "denied") || strings.Contains(low, "exception") {
-					errLines = append(errLines, strings.TrimSpace(l))
-					if len(errLines) >= 6 {
-						break
-					}
-				}
-			}
-			if len(errLines) > 0 {
-				return fmt.Sprintf("Offline Log Inspection (%s — %d lines):\nKey error lines found:\n- %s",
-					req.Attachment.FileName, len(lines), strings.Join(errLines, "\n- "))
-			}
-			return fmt.Sprintf("Read text file '%s' (%d lines). Connect a local LLM (LM Studio / Ollama) or Gemini API key above for deep conversational analysis of this file.", req.Attachment.FileName, len(lines))
-		}
-		return fmt.Sprintf("Attachment '%s' (%s) received! To interpret images (screenshots/Excel) or PDFs, enter a Gemini API key (Gemini 2.5 Flash reads images & PDFs natively) or connect a local vision model in LM Studio / Ollama.",
-			req.Attachment.FileName, req.Attachment.MimeType)
-	}
-
 	if rep == nil {
-		return "Run 'Run Full Scan' first so I can inspect this machine's security posture, network exposure, cleanup junk, and startup items."
+		return "Portable USB LLM is not detected in LLM/models/. Make sure the LLM folder is next to JN-Rescue-AI, or enter a Gemini API key above."
 	}
-
-	critHigh := 0
-	for _, f := range rep.Findings {
-		if f.Severity == "critical" || f.Severity == "high" {
-			critHigh++
-		}
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Offline Diagnostic Summary for %s (Health Score: %d/100):\n", rep.Hostname, rep.HealthScore)
-	fmt.Fprintf(&b, "- Findings: %d (%d Critical/High)\n- Cleanup Recoverable: %.1f MB\n- Home Network: %d LAN device(s), %d risky open port(s)\n- Outdated Apps: %d\n\n",
-		len(rep.Findings), critHigh, rep.Cleanup.TotalMB, len(rep.Network.LanDevices), len(rep.Network.ListeningRisk), len(rep.OutdatedApps))
-	if len(rep.Findings) > 0 {
-		b.WriteString("Recommended Next Steps:\n")
-		for i, f := range rep.Findings {
-			if i >= 5 {
-				break
-			}
-			fmt.Fprintf(&b, "%d. [%s] %s -> %s\n", i+1, strings.ToUpper(f.Severity), f.Title, f.Recommendation)
-		}
-	}
-	return b.String()
+	return fmt.Sprintf("USB Portable LLM not loaded (status: %s). Host %s Health Score: %d/100 (%d finding(s)).",
+		info["status"], rep.Hostname, rep.HealthScore, len(rep.Findings))
 }

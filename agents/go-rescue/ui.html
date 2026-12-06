@@ -320,6 +320,7 @@
     let report = null;
     let sevFilter = "ALL";
     let pendingAttachment = null;
+    let chatHistory = [];
     const actionStates = {}; // actionId -> { status: "running"|"done"|"fail", result }
 
     function esc(v) {
@@ -603,13 +604,19 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: question || "Please interpret this attached file and highlight any issues or action steps.",
+          history: chatHistory,
           mode: document.getElementById("ai-mode").value,
           gemini_key: document.getElementById("gemini-key").value.trim(),
           attachment: attCopy,
         }),
       });
       const data = await res.json();
-      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN RESCUE AI")}</div>${esc(data.answer || data.error)}`;
+      const replyText = data.answer || data.error || "";
+      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN RESCUE AI")}</div>${esc(replyText)}`;
+      if (data.answer) {
+        chatHistory.push({ role: "user", content: question || "Analyze attachment" });
+        chatHistory.push({ role: "assistant", content: data.answer });
+      }
       box.scrollTop = box.scrollHeight;
     }
 
@@ -623,13 +630,23 @@
     });
     document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
 
-    fetch("/api/state").then((r) => r.json()).then((d) => {
+    async function pollState() {
+      const r = await fetch("/api/state");
+      if (!r.ok) return;
+      const d = await r.json();
       document.getElementById("side-admin").textContent = d.is_admin ? "YES (Admin)" : "NO (Standard)";
       document.getElementById("side-admin").style.color = d.is_admin ? "var(--green)" : "var(--amber)";
       document.getElementById("side-net").textContent = d.online ? "Online" : "Offline";
-      if (d.local_llm) document.getElementById("llm-status").textContent = `Local Offline LLM Connected: ${d.local_llm}`;
-      if (d.report) renderReport(d.report);
-    });
+      if (d.local_llm) {
+        document.getElementById("llm-status").textContent = `Active AI Engine: ${d.local_llm}`;
+        document.getElementById("llm-status").style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--green)";
+      }
+      if (d.report && !report) renderReport(d.report);
+      if (d.portable_llm && d.portable_llm.status === "starting") {
+        setTimeout(pollState, 2000);
+      }
+    }
+    pollState();
   </script>
 </body>
 </html>
