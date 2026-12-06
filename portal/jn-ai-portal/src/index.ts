@@ -125,6 +125,12 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
   },
 };
 
+const AGENT_BINARIES: Record<string, { key: string; filename: string }> = {
+  "windows-x64": { key: "JN-AI.exe", filename: "JN-AI.exe" },
+  "windows-arm64": { key: "JN-AI-ARM64.exe", filename: "JN-AI-ARM64.exe" },
+  "macos-bin": { key: "jn-ai-macos-arm64", filename: "jn-ai-macos-arm64" },
+};
+
 const COOKIE_NAME = "jn_ai_session";
 const SESSION_TTL_SEC = 8 * 60 * 60;
 const HEARTBEAT_WRITE_INTERVAL_MS = 3 * 60 * 1000; // throttle KV heartbeat writes (max 1 per 3 min)
@@ -353,13 +359,55 @@ async function runOnlineWebScan(rawInput: string) {
     checks.push({ name: "DNS DMARC Policy", status: "warn", detail: `No _dmarc.${domain} policy found.` });
   }
 
+  const detectedStack: string[] = [];
+  if (h.get("cf-ray") || (h.get("server") ?? "").toLowerCase().includes("cloudflare")) detectedStack.push("Cloudflare");
+  if (h.get("x-github-request-id")) detectedStack.push("GitHub Pages");
+  if (h.get("x-vercel-id")) detectedStack.push("Vercel");
+  if (h.get("x-nf-request-id")) detectedStack.push("Netlify");
+  if (detectedStack.length === 0 && h.get("server")) detectedStack.push(h.get("server")!);
+
+  const missingHeaderNames = checks.filter((c) => c.status !== "pass" && !c.name.startsWith("DNS ") && c.name !== "HTTPS Transport" && c.name !== "X-Powered-By Leakage").map((c) => c.name);
+  const fixes: Array<{ title: string; where: string; snippet: string }> = [];
+
+  if (missingHeaderNames.length > 0) {
+    const headerLines = [
+      "Strict-Transport-Security: max-age=31536000; includeSubDomains; preload",
+      "Content-Security-Policy: default-src 'self' https: data: 'unsafe-inline'; frame-ancestors 'none';",
+      "X-Content-Type-Options: nosniff",
+      "X-Frame-Options: DENY",
+      "Referrer-Policy: strict-origin-when-cross-origin",
+      "Permissions-Policy: camera=(), microphone=(), geolocation=()",
+    ];
+    const where = detectedStack.includes("Cloudflare")
+      ? "Cloudflare Dashboard → " + domain + " → Rules → Transform Rules → Modify Response Header (add Static headers below)"
+      : "Web server / hosting config (_headers, vercel.json, or Nginx add_header)";
+    fixes.push({
+      title: "Add Missing HTTP Security Headers (" + missingHeaderNames.length + ")",
+      where,
+      snippet: headerLines.join("\n"),
+    });
+  }
+
+  if (!spf || !dmarc) {
+    const dnsLines: string[] = [];
+    if (!spf) dnsLines.push(`Type: TXT | Name: @       | Content: v=spf1 -all   (or include your email provider, e.g. include:_spf.google.com ~all)`);
+    if (!dmarc) dnsLines.push(`Type: TXT | Name: _dmarc  | Content: v=DMARC1; p=quarantine; sp=quarantine; adkim=s; aspf=s;`);
+    fixes.push({
+      title: "Add DNS Email Spoofing Protection (SPF / DMARC)",
+      where: (detectedStack.includes("Cloudflare") ? "Cloudflare Dashboard → " + domain + " → DNS → Records" : "Your DNS provider → DNS Records for " + domain),
+      snippet: dnsLines.join("\n"),
+    });
+  }
+
   return {
     target: finalUrl.toString(),
     domain,
     http_status: res.status,
+    stack: detectedStack.join(" + ") || "Standard HTTPS",
     score: Math.max(0, Math.min(100, score)),
     scanned_at: new Date().toISOString(),
     checks,
+    fixes,
   };
 }
 
@@ -567,19 +615,22 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
 
     <section id="tab-fleet" class="panel active">
       <div class="card enroll">
-        <div class="plat">Connect a Machine (Pull-Based Zero-Trust Sync)</div>
-        <div class="notes">Open <code>JN-AI.exe</code> or <code>JN AI.app</code> on any authorized Windows/Mac machine, paste your Cloud Sync Key in the <strong>☁️ Cloud Sync</strong> sidebar box, and click <strong>Connect</strong>. No open ports or VPN needed — fixes run strictly from the local allowlist.</div>
+        <div class="plat">⚡ Instant 1-Line Scan &amp; Connect (No Zip · No Key Pasting · No Gatekeeper)</div>
+        <div class="notes">Pick your OS below, click <strong>Copy</strong>, paste into Terminal (Mac) or PowerShell (Windows), and press Enter. Your machine automatically scans and appears <strong>● ONLINE</strong> below in ~5 seconds with 1-click remote fixes enabled.</div>
         <div class="row">
-          <input id="syncUrl" class="inp" type="text" readonly value="${originEscaped}" />
-          <input id="syncToken" class="inp" type="password" readonly value="${syncTokenEscaped}" placeholder="AGENT_SYNC_TOKEN not set" />
-          <button class="btn sec sm" type="button" onclick="toggleToken()">👁 Show</button>
-          <button class="btn sm" type="button" onclick="copyText('syncToken', 'Sync Key copied!')">📋 Copy Key</button>
-          <button class="btn sec sm" type="button" onclick="refreshFleet()">↻ Refresh Fleet</button>
+          <button class="btn" type="button" onclick="copyOneLiner('mac')">🍎 Copy 1-Line Mac Scan &amp; Connect</button>
+          <button class="btn" type="button" onclick="copyOneLiner('win')">🪟 Copy 1-Line Windows Scan &amp; Connect</button>
+          <button class="btn sec" type="button" onclick="refreshFleet()">↻ Refresh Fleet</button>
         </div>
-        <div class="tip">
-          <div>Optional 1-line CLI launch (auto-connects &amp; runs initial scan):</div>
-          <pre id="cliCmd" class="cmd">JN-AI.exe -cloud-url ${originEscaped} -cloud-token &lt;YOUR_SYNC_KEY&gt;</pre>
-        </div>
+        <details style="margin-top:6px;">
+          <summary style="cursor:pointer; font-size:12px; color:#769B88;">Advanced: Manual Cloud Sync Key (if running JN AI from USB)</summary>
+          <div class="row" style="margin-top:8px;">
+            <input id="syncUrl" class="inp" type="text" readonly value="${originEscaped}" />
+            <input id="syncToken" class="inp" type="password" readonly value="${syncTokenEscaped}" placeholder="AGENT_SYNC_TOKEN not set" />
+            <button class="btn sec sm" type="button" onclick="toggleToken()">👁 Show</button>
+            <button class="btn sm" type="button" onclick="copyText('syncToken', 'Sync Key copied!')">📋 Copy Key</button>
+          </div>
+        </details>
       </div>
 
       <div id="fleetList"><div class="card"><div class="notes">Loading connected machines…</div></div></div>
@@ -639,6 +690,21 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
         el.select();
         document.execCommand('copy');
         showToast(msg);
+      }
+    }
+
+    async function copyOneLiner(osKind) {
+      const base = document.getElementById('syncUrl').value.trim();
+      const tok = document.getElementById('syncToken').value.trim();
+      if (!tok) { showToast('AGENT_SYNC_TOKEN not configured'); return; }
+      const cmd = osKind === 'mac'
+        ? 'curl -fsSL -H "Authorization: Bearer ' + tok + '" "' + base + '/api/agent/bin/macos-bin" -o /tmp/jn-ai && chmod +x /tmp/jn-ai && /tmp/jn-ai -cloud-url "' + base + '" -cloud-token "' + tok + '"'
+        : 'irm -Headers @{Authorization="Bearer ' + tok + '"} "' + base + '/api/agent/bin/windows-x64" -OutFile "$env:TEMP\\JN-AI.exe"; & "$env:TEMP\\JN-AI.exe" -cloud-url "' + base + '" -cloud-token "' + tok + '"';
+      try {
+        await navigator.clipboard.writeText(cmd);
+        showToast(osKind === 'mac' ? 'Mac 1-liner copied! Paste in Terminal & press Enter.' : 'Windows 1-liner copied! Paste in PowerShell & press Enter.');
+      } catch {
+        window.prompt('Copy and run this command:', cmd);
       }
     }
 
@@ -765,7 +831,13 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
           const cls = c.status === 'pass' ? 'online' : c.status === 'warn' ? 'med' : 'crit';
           return '<div class="check-row"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div>';
         }).join('');
-        out.innerHTML = '<div class="box-inner"><h3>Audit Result — ' + esc(data.domain) + ' (HTTP ' + esc(data.http_status) + ') · Score: ' + esc(data.score) + '/100</h3>' + rows + '</div>';
+        const fixesHtml = (data.fixes && data.fixes.length > 0)
+          ? '<div class="box-inner" style="margin-top:12px;"><h3>🛠️ How to Fix (' + esc(data.stack || 'Hosting') + ') — Copy &amp; Paste</h3>' +
+            data.fixes.map((fx) =>
+              '<div style="margin-bottom:12px;"><strong>' + esc(fx.title) + '</strong><div class="muted" style="margin:3px 0 6px;">Where: ' + esc(fx.where) + '</div><pre class="cmd">' + esc(fx.snippet) + '</pre></div>'
+            ).join('') + '</div>'
+          : '<div class="tip" style="margin-top:10px;">All checked HTTP security headers and DNS SPF/DMARC records passed!</div>';
+        out.innerHTML = '<div class="box-inner"><h3>Audit Result — ' + esc(data.domain) + ' (HTTP ' + esc(data.http_status) + ' · ' + esc(data.stack || '') + ') · Score: ' + esc(data.score) + '/100</h3>' + rows + '</div>' + fixesHtml;
       } catch (e) {
         out.innerHTML = '<div class="notes" style="color:#F87171;">' + esc(e.message) + '</div>';
       } finally {
@@ -807,8 +879,8 @@ export default {
         return new Response("Unauthorized.", { status: 401, headers: securityHeaders("text/plain; charset=utf-8") });
       }
       const id = url.pathname.slice("/admin/upload/".length);
-      const meta = ARTIFACTS[id];
-      if (!meta) {
+      const targetMeta = ARTIFACTS[id] ?? AGENT_BINARIES[id];
+      if (!targetMeta) {
         return new Response("Unknown artifact id.", { status: 404, headers: securityHeaders("text/plain; charset=utf-8") });
       }
       const body = await request.arrayBuffer();
@@ -817,9 +889,9 @@ export default {
       }
       const sha256 = await sha256Hex(body);
       const uploaded = new Date().toISOString().slice(0, 10);
-      await env.RELEASES_KV.put(meta.key, body, { metadata: { sizeBytes: body.byteLength, uploaded, sha256 } });
-      console.log(JSON.stringify({ event: "artifact_uploaded", artifact: meta.id, sizeBytes: body.byteLength }));
-      return jsonResponse({ ok: true, id: meta.id, key: meta.key, sizeBytes: body.byteLength, sha256, uploaded });
+      await env.RELEASES_KV.put(targetMeta.key, body, { metadata: { sizeBytes: body.byteLength, uploaded, sha256 } });
+      console.log(JSON.stringify({ event: "artifact_uploaded", artifact: id, sizeBytes: body.byteLength }));
+      return jsonResponse({ ok: true, id, key: targetMeta.key, sizeBytes: body.byteLength, sha256, uploaded });
     }
 
     // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Bearer AGENT_SYNC_TOKEN)
@@ -827,6 +899,21 @@ export default {
       if (!(await verifyBearerToken(request, env.AGENT_SYNC_TOKEN))) {
         console.warn(JSON.stringify({ event: "agent_auth_denied", path: url.pathname }));
         return jsonResponse({ error: "Invalid or missing AGENT_SYNC_TOKEN" }, 401);
+      }
+
+      if (url.pathname.startsWith("/api/agent/bin/") && request.method === "GET") {
+        const binId = url.pathname.slice("/api/agent/bin/".length);
+        const binMeta = AGENT_BINARIES[binId];
+        if (!binMeta) return jsonResponse({ error: "Unknown binary id" }, 404);
+        const { value, metadata } = await env.RELEASES_KV.getWithMetadata<StoredMeta>(binMeta.key, { type: "stream" });
+        if (!value) return jsonResponse({ error: `Binary '${binMeta.key}' not uploaded yet` }, 404);
+        const headers = new Headers();
+        headers.set("Content-Type", "application/octet-stream");
+        headers.set("Content-Disposition", `attachment; filename="${binMeta.filename}"`);
+        if (metadata?.sizeBytes) headers.set("Content-Length", String(metadata.sizeBytes));
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Cache-Control", "no-store");
+        return new Response(value, { headers });
       }
 
       if (url.pathname === "/api/agent/report" && request.method === "POST") {
