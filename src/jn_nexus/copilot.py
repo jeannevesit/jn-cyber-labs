@@ -16,37 +16,10 @@ SEVERITY_ORDER = {
 }
 
 
-class EvidenceStore:
-    """In-memory session store aggregating findings across all JN Nexus modules."""
-
-    def __init__(self) -> None:
-        self._findings: list[Finding] = []
-
-    def add_many(self, tool: str, findings: list[Finding], replace_tool: bool = True) -> None:
-        """Store findings for a module, optionally replacing prior results for that tool."""
-        if replace_tool:
-            self._findings = [f for f in self._findings if f.tool != tool]
-        self._findings.extend(findings)
-
-    def clear(self) -> None:
-        """Reset all stored session findings."""
-        self._findings.clear()
-
-    def list_findings(self) -> list[Finding]:
-        """Return findings sorted by severity (Critical -> Info)."""
-        return sorted(self._findings, key=lambda f: SEVERITY_ORDER.get(f.severity, 99))
-
-    def summary(self) -> dict[str, int]:
-        """Compute severity counters for dashboard KPIs."""
-        counts = Counter(f.severity.value for f in self._findings)
-        return {
-            "total": len(self._findings),
-            "critical": counts.get("critical", 0),
-            "high": counts.get("high", 0),
-            "medium": counts.get("medium", 0),
-            "low": counts.get("low", 0),
-            "info": counts.get("info", 0),
-        }
+def summarize_findings(findings: list[Finding]) -> dict[str, int]:
+    """Compute severity counters for dashboard KPIs."""
+    counts = Counter(f.severity.value for f in findings)
+    return {"total": len(findings), **{severity.value: counts[severity.value] for severity in Severity}}
 
 
 def answer_copilot_question(question: str, findings: list[Finding]) -> str:

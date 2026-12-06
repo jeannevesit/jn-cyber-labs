@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="matrix">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JN AI — Matrix Cyber Security & Offline AI Suite</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <style>
+    :root, [data-theme="matrix"] {
+      --bg: #020705;
+      --sidebar: rgba(4, 11, 8, 0.92);
+      --card: rgba(7, 19, 14, 0.84);
+      --card2: rgba(5, 13, 10, 0.9);
+      --border: rgba(16, 185, 129, 0.24);
+      --border-strong: rgba(16, 185, 129, 0.52);
+      --accent: #10B981;
+      --accent2: #22D3EE;
+      --accent-dim: rgba(16, 185, 129, 0.14);
+      --glow: 0 0 18px rgba(16, 185, 129, 0.14);
+      --text: #DCECE4;
+      --muted: #769B88;
+      --red: #F87171;
+      --orange: #FB923C;
+      --amber: #EAB308;
+      --green: #10B981;
+    }
+    [data-theme="cyber"] {
+      --bg: #050B14;
+      --sidebar: rgba(6, 12, 24, 0.9);
+      --card: rgba(15, 27, 45, 0.82);
+      --card2: rgba(9, 18, 32, 0.88);
+      --border: rgba(34, 211, 238, 0.24);
+      --border-strong: rgba(34, 211, 238, 0.6);
+      --accent: #22D3EE;
+      --accent2: #00FF66;
+      --accent-dim: rgba(34, 211, 238, 0.14);
+      --glow: 0 0 22px rgba(34, 211, 238, 0.18);
+      --text: #F1F5F9;
+      --muted: #8CA3BE;
+      --red: #F87171;
+      --orange: #FB923C;
+      --amber: #FBBF24;
+      --green: #34D399;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; display: flex;
+      position: relative; overflow-x: hidden;
+    }
+
+    /* Animated Matrix Rain Canvas + Subtle Scanlines */
+    #matrix-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      z-index: 0; pointer-events: none; opacity: 0.15;
+      transition: opacity 0.3s ease;
+    }
+    body.rain-off #matrix-canvas { opacity: 0; }
+    .scanlines {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.14) 3px
+      );
+    }
+
+    aside, main { position: relative; z-index: 2; }
+    aside {
+      width: 262px; background: var(--sidebar); backdrop-filter: blur(14px);
+      border-right: 1px solid var(--border); padding: 22px 16px;
+      display: flex; flex-direction: column; gap: 16px; flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .brand-logo {
+      width: 46px; height: 46px; border-radius: 12px; object-fit: cover;
+      border: 1.5px solid var(--border-strong); box-shadow: var(--glow);
+    }
+    .brand-name { font-weight: 800; font-size: 18px; letter-spacing: 1px; color: var(--text); }
+    .brand-sub { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 10.5px; color: var(--accent); letter-spacing: 0.6px; }
+
+    nav { display: flex; flex-direction: column; gap: 6px; }
+    .nav-btn {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      text-align: left; padding: 11px 12px; border-radius: 9px; cursor: pointer;
+      font-size: 13.5px; font-weight: 500; display: flex; justify-content: space-between; align-items: center;
+      transition: all 0.16s ease;
+    }
+    .nav-btn:hover { background: var(--card); color: var(--text); border-color: var(--border); }
+    .nav-btn.active {
+      background: var(--accent-dim); border-color: var(--border-strong);
+      color: var(--accent); font-weight: 700; box-shadow: var(--glow);
+    }
+    .nav-pill { font-family: ui-monospace, monospace; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--muted); }
+    .nav-btn.active .nav-pill { background: rgba(0,255,102,0.18); color: var(--accent); }
+
+    .theme-box {
+      padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--muted);
+    }
+    .theme-row { display: flex; gap: 6px; }
+    .chip-btn {
+      flex: 1; background: transparent; border: 1px solid var(--border); color: var(--muted);
+      padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: 11px; font-weight: 600;
+      font-family: ui-monospace, monospace;
+    }
+    .chip-btn.active, .chip-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+
+    .pulse-dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 8px var(--accent);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.85); } }
+
+    main { flex: 1; padding: 24px 30px; max-width: 1380px; width: 100%; overflow-x: hidden; }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+    .header-kicker {
+      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 11px;
+      color: var(--accent); letter-spacing: 1px; margin-bottom: 4px;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .header h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.3px; }
+    .header p { color: var(--muted); font-size: 13px; margin-top: 3px; }
+
+    .btn-primary {
+      background: var(--accent); color: #03110A; border: none; padding: 10px 16px;
+      border-radius: 9px; font-weight: 800; font-size: 13px; cursor: pointer;
+      box-shadow: var(--glow); transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    .btn-secondary {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 12.5px;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      backdrop-filter: blur(8px);
+    }
+    .btn-secondary:hover, .btn-secondary.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+
+    .status-banner {
+      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12.5px;
+      color: var(--accent); margin-bottom: 16px; padding: 10px 14px; border-radius: 9px;
+      background: var(--card); border: 1px solid var(--border); backdrop-filter: blur(10px);
+    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 16px; backdrop-filter: blur(12px); box-shadow: var(--glow);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .kpi-l { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.7px; }
+    .kpi-v { font-size: 24px; font-weight: 800; color: var(--accent); margin-top: 4px; }
+
+    .score-ring { width: 48px; height: 48px; flex-shrink: 0; }
+    .score-ring circle { fill: none; stroke-width: 5; }
+    .score-ring .ring-bg { stroke: rgba(255,255,255,0.08); }
+    .score-ring .ring-fg { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset 0.5s ease; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 13px;
+      padding: 18px; margin-bottom: 16px; backdrop-filter: blur(14px);
+    }
+    .card h2 { font-size: 15.5px; margin-bottom: 10px; letter-spacing: 0.2px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+
+    .sev { font-family: ui-monospace, monospace; font-weight: 800; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; display: inline-block; }
+    .sev-critical { background: rgba(255,92,119,0.2); color: var(--red); border: 1px solid rgba(255,92,119,0.4); }
+    .sev-high { background: rgba(255,158,68,0.2); color: var(--orange); border: 1px solid rgba(255,158,68,0.4); }
+    .sev-medium { background: rgba(250,204,21,0.18); color: var(--amber); border: 1px solid rgba(250,204,21,0.35); }
+    .sev-low { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--border); }
+    .sev-ok { background: rgba(0,255,102,0.18); color: var(--green); border: 1px solid rgba(0,255,102,0.4); }
+
+    .finding-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 12px; }
+    .finding-card {
+      background: var(--card2); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+      border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .finding-card.critical { border-left-color: var(--red); }
+    .finding-card.high { border-left-color: var(--orange); }
+    .finding-card.medium { border-left-color: var(--amber); }
+    .finding-title { font-weight: 700; font-size: 14px; }
+    .finding-desc { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .finding-fix { font-size: 12px; color: var(--text); background: var(--accent-dim); padding: 7px 10px; border-radius: 6px; }
+
+    .split-layout { display: grid; grid-template-columns: 1.35fr 0.95fr; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .split-layout { grid-template-columns: 1fr; } }
+    .sticky-panel { position: sticky; top: 18px; }
+    .cat-header { font-family: ui-monospace, monospace; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.9px; color: var(--accent); font-weight: 700; margin: 14px 0 8px; }
+    .rem-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 8px; background: var(--card2);
+    }
+    .rem-row.done { border-color: rgba(0,255,102,0.55); background: rgba(0,255,102,0.07); }
+    .rem-row.fail { border-color: rgba(255,92,119,0.55); background: rgba(255,92,119,0.07); }
+
+    .prog-bar { width: 100%; height: 9px; background: rgba(0,0,0,0.65); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0%; transition: width 0.25s ease; }
+    .feed-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; margin-top: 10px; }
+    .feed-item { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; }
+    .hint-box { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: rgba(250,204,21,0.1); border: 1px solid rgba(250,204,21,0.3); color: var(--amber); font-size: 12px; line-height: 1.45; }
+    .log-mini { margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { font-family: ui-monospace, monospace; color: var(--accent); font-size: 11px; text-transform: uppercase; }
+    code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12px; color: var(--accent2); }
+
+    /* Matrix ChatGPT-Style AI Console */
+    .chat-shell { display: flex; flex-direction: column; height: 70vh; min-height: 480px; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 6px; }
+    .bubble { padding: 14px 17px; border-radius: 14px; font-size: 13.5px; line-height: 1.6; max-width: 86%; word-wrap: break-word; }
+    .bubble.user { background: var(--accent-dim); border: 1px solid var(--border-strong); align-self: flex-end; box-shadow: var(--glow); }
+    .bubble.ai { background: var(--card2); border: 1px solid var(--border); align-self: flex-start; }
+    .bubble-meta { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--accent); font-weight: 700; margin-bottom: 6px; letter-spacing: 0.6px; text-transform: uppercase; }
+    .bubble pre {
+      background: #020604; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; color: var(--accent); position: relative;
+    }
+    .copy-code-btn {
+      position: absolute; top: 6px; right: 6px; background: var(--card); color: var(--accent);
+      border: 1px solid var(--border); border-radius: 5px; font-size: 10.5px; padding: 2px 7px; cursor: pointer;
+    }
+    .bubble ul { padding-left: 18px; margin: 6px 0; }
+    .bubble li { margin: 3px 0; }
+    .composer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .attach-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 12px; width: fit-content; border: 1px solid var(--border-strong); }
+    input, select {
+      background: rgba(2, 8, 6, 0.9); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 12px; font-size: 13px;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="matrix-canvas"></canvas>
+  <div class="scanlines"></div>
+
+  <aside>
+    <div class="brand">
+      <img src="/logo.png" alt="JN AI Logo" class="brand-logo" />
+      <div>
+        <div class="brand-name">JN AI</div>
+        <div class="brand-sub">// CYBER LABS OS</div>
+      </div>
+    </div>
+
+    <nav>
+      <button class="nav-btn" data-tab="triage"><span>1. System Triage</span><span class="nav-pill" id="pill-findings">0</span></button>
+      <button class="nav-btn" data-tab="remediate"><span>2. Fix, Patch & Clean</span><span class="nav-pill" id="pill-rems">0</span></button>
+      <button class="nav-btn" data-tab="network"><span>3. Home Network</span><span class="nav-pill" id="pill-net">0</span></button>
+      <button class="nav-btn" data-tab="startup"><span>4. Startup & Procs</span><span class="nav-pill" id="pill-startup">0</span></button>
+      <button class="nav-btn active" data-tab="assistant"><span>5. JN AI Neural Chat</span><span class="nav-pill">AI</span></button>
+    </nav>
+
+    <div class="theme-box">
+      <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700;">VISUAL THEME</div>
+      <div class="theme-row">
+        <button class="chip-btn active" id="btn-theme-matrix">Matrix</button>
+        <button class="chip-btn" id="btn-theme-cyber">Cyber Cyan</button>
+      </div>
+      <button class="chip-btn active" id="btn-toggle-rain">Matrix Rain: ON</button>
+    </div>
+
+    <div style="margin-top:auto; font-family:ui-monospace,monospace; font-size:11px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px; line-height:1.6;">
+      <div style="color:var(--text); font-weight:700; margin-bottom:2px;"><span class="pulse-dot"></span> NODE TELEMETRY</div>
+      ADMIN: <span id="side-admin" style="color:var(--accent);">checking...</span><br/>
+      NET: <span id="side-net" style="color:var(--green);">checking...</span><br/>
+      LOGS: <code>Reports\</code>
+    </div>
+  </aside>
+
+  <main>
+    <div class="header">
+      <div>
+        <div class="header-kicker"><span class="pulse-dot"></span> PORTABLE NEURAL SECURITY &amp; REPAIR CONSOLE</div>
+        <h1 id="pc-title">JN AI — Portable Security, Cleanup &amp; Offline AI</h1>
+        <p>Zero-Install USB Edition · Auto-Admin UAC · Offline Qwen3.5 Vision · Live Web Search</p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn-primary" id="btn-scan">▶ Run Full System &amp; Network Scan</button>
+        <a class="btn-secondary" href="/api/report.md">⬇ Export Report (.md)</a>
+      </div>
+    </div>
+
+    <div class="status-banner" id="status-line">&gt; SYSTEM READY. Chat with JN AI below or click "Run Full System &amp; Network Scan" to audit this machine.</div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div><div class="kpi-l">Health Score</div><div class="kpi-v" id="k-score">—</div></div>
+        <svg class="score-ring" viewBox="0 0 48 48">
+          <circle class="ring-bg" cx="24" cy="24" r="20"></circle>
+          <circle class="ring-fg" id="score-arc" cx="24" cy="24" r="20" stroke-dasharray="125.6" stroke-dashoffset="125.6"></circle>
+        </svg>
+      </div>
+      <div class="kpi"><div><div class="kpi-l">Critical / High</div><div class="kpi-v" id="k-crithigh" style="color:var(--red);">0</div></div></div>
+      <div class="kpi"><div><div class="kpi-l">Junk Recoverable</div><div class="kpi-v" id="k-junk" style="color:var(--amber);">0 MB</div></div></div>
+      <div class="kpi"><div><div class="kpi-l">Outdated Apps</div><div class="kpi-v" id="k-apps">0</div></div></div>
+      <div class="kpi"><div><div class="kpi-l">Home LAN Devices</div><div class="kpi-v" id="k-lan" style="color:var(--accent2);">0</div></div></div>
+    </div>
+
+    <!-- TAB 1: TRIAGE -->
+    <section id="tab-triage" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="sev-filters">
+            <button class="btn-secondary active" data-sev="ALL">All</button>
+            <button class="btn-secondary" data-sev="critical">Critical</button>
+            <button class="btn-secondary" data-sev="high">High</button>
+            <button class="btn-secondary" data-sev="medium">Medium</button>
+            <button class="btn-secondary" data-sev="low">Low</button>
+          </div>
+          <input id="finding-search" placeholder="Filter findings (Firewall, SMB, Wireshark)..." style="min-width:260px;" />
+        </div>
+        <div id="findings-list" class="finding-grid">
+          <p style="color:var(--muted); font-size:13px;">Run a scan to inspect prioritized security &amp; health cards.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: FIX, PATCH & CLEANUP -->
+    <section id="tab-remediate" class="hidden">
+      <div class="split-layout">
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2 style="margin:0;">Fix, Patch &amp; Cleanup Actions</h2>
+              <p style="font-size:12px; color:var(--muted); margin-top:2px;">Safe allowlisted repairs &amp; CCleaner-style temp sweep.</p>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-secondary" id="btn-clean-all">🧹 Run All Cleanups</button>
+              <button class="btn-primary" id="btn-update-all">📦 Update All Safe Apps</button>
+            </div>
+          </div>
+          <div id="remediations-list"><p style="color:var(--muted); font-size:13px;">Run a scan first.</p></div>
+        </div>
+
+        <div class="card sticky-panel">
+          <div class="toolbar" style="margin-bottom:4px;">
+            <h2 style="margin:0;">Live Remediation Progress</h2>
+            <span class="sev sev-ok" id="prog-counter">0 / 0 Fixed</span>
+          </div>
+          <div class="prog-bar"><div class="prog-fill" id="prog-fill"></div></div>
+          <p style="font-size:12px; color:var(--muted);">Watch live execution, automatic Windows error explanations, and 1-click AI troubleshooting.</p>
+          <div class="feed-list" id="progress-feed"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: HOME NETWORK -->
+    <section id="tab-network" class="hidden">
+      <div class="card">
+        <h2>Home Network Posture &amp; Attack Surface</h2>
+        <div class="kpi-grid" style="margin-top:10px; margin-bottom:12px;">
+          <div class="kpi"><div><div class="kpi-l">Local IP</div><div class="kpi-v" id="net-ip" style="font-size:17px;">—</div></div></div>
+          <div class="kpi"><div><div class="kpi-l">Home Router / Gateway</div><div class="kpi-v" id="net-gw" style="font-size:17px;">—</div></div></div>
+          <div class="kpi"><div><div class="kpi-l">Network Profile</div><div class="kpi-v" id="net-prof" style="font-size:17px;">—</div></div></div>
+        </div>
+        <div id="net-gateway-alerts"></div>
+        <h2 style="margin-top:14px;">Open Ports &amp; Exposure Vectors on This Machine</h2>
+        <table>
+          <thead><tr><th>Bind</th><th>Port</th><th>Service</th><th>Risk</th><th>Defensive Remediation</th></tr></thead>
+          <tbody id="net-ports-tbody"><tr><td colspan="5" style="color:var(--muted);">Run scan to audit open ports.</td></tr></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Discovered Devices on Your Home LAN (Passive ARP Table)</h2>
+        <table>
+          <thead><tr><th>IP Address</th><th>MAC Address</th><th>Type</th></tr></thead>
+          <tbody id="net-arp-tbody"><tr><td colspan="3" style="color:var(--muted);">Run scan to list LAN neighbors.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: STARTUP & PROCESSES -->
+    <section id="tab-startup" class="hidden">
+      <div class="card">
+        <h2>Windows Startup Programs (Persistence &amp; Bloatware)</h2>
+        <table>
+          <thead><tr><th>Name</th><th>Location</th><th>Command</th></tr></thead>
+          <tbody id="startup-tbody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>Top Memory-Consuming Processes</h2>
+        <table>
+          <thead><tr><th>Process</th><th>PID</th><th>RAM (MB)</th><th>CPU (s)</th></tr></thead>
+          <tbody id="proc-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 5: MATRIX NEURAL CHAT (DEFAULT OPEN!) -->
+    <section id="tab-assistant">
+      <div class="card chat-shell">
+        <div class="toolbar" style="margin-bottom:6px;">
+          <div>
+            <h2 style="margin:0;">JN AI Neural Console (Offline Qwen3.5 + Vision + Live Web)</h2>
+            <p style="font-family:ui-monospace,monospace; font-size:11.5px; color:var(--accent);" id="llm-status">Initializing USB Portable AI...</p>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <label style="font-size:12px; color:var(--accent); display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card2);">
+              <input type="checkbox" id="chk-web-search" checked /> 🌐 Web Search
+            </label>
+            <select id="ai-mode">
+              <option value="auto">Auto (Key → USB Offline AI)</option>
+              <option value="local_llm">USB Portable AI (Offline Qwen3.5)</option>
+              <option value="gemini">Google Gemini / Vertex AI (Cloud)</option>
+              <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
+              <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
+            </select>
+            <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:200px;" />
+            <button class="btn-primary" id="btn-verify-key" style="padding:8px 12px;" title="Validate and connect API key">✓ Connect</button>
+            <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" title="Open official API key page">🔑 Get Key ↗</a>
+            <button class="btn-secondary" id="btn-new-chat">New Chat</button>
+          </div>
+        </div>
+        <div id="key-verify-banner" class="hidden" style="font-family:ui-monospace,monospace; font-size:12px; padding:7px 10px; border-radius:7px; margin-bottom:8px;"></div>
+
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <button class="btn-secondary quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">🦠 Virus / Slow PC</button>
+          <button class="btn-secondary quick-q" data-q="Explain the open ports and network risks found on my home network and how to secure them.">🌐 Home Network</button>
+          <button class="btn-secondary quick-q" data-q="Help me build an XLOOKUP formula in Excel with a clear example.">📊 Excel Formula</button>
+        </div>
+
+        <div class="chat-messages" id="chat-box">
+          <div class="bubble ai">
+            <div class="bubble-meta">JN AI // NEURAL CORE</div>Hello! Welcome to <strong>JN AI</strong> — your portable security, system repair, and offline AI assistant. Ask me anything (cybersecurity, Windows fixes, Excel formulas, coding) or attach a screenshot, PDF, or log file (📎).
+          </div>
+        </div>
+
+        <div class="composer">
+          <div id="attach-preview" class="hidden"></div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
+            <button class="btn-secondary" id="btn-attach">📎 Attach Image / PDF</button>
+            <input id="chat-input" placeholder="Enter command or ask JN AI anything..." style="flex:1;" />
+            <button class="btn-secondary hidden" id="btn-stop-chat" style="border-color:var(--red); color:var(--red);">■ Stop</button>
+            <button class="btn-primary" id="btn-send-chat">Send ↵</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ===== Matrix Digital Rain Canvas =====
+    const canvas = document.getElementById("matrix-canvas");
+    const ctx = canvas.getContext("2d");
+    const glyphs = "01アイウエオカキクケコサシスセソタチツテトJNABCDEF0123456789";
+    let drops = [];
+    const fontSize = 15;
+    let rainEnabled = true;
+
+    function resizeMatrix() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const cols = Math.floor(canvas.width / fontSize);
+      drops = Array.from({ length: cols }, () => Math.random() * -40);
+    }
+    window.addEventListener("resize", resizeMatrix);
+    resizeMatrix();
+
+    function drawMatrix() {
+      if (!rainEnabled) return;
+      const isCyber = document.documentElement.getAttribute("data-theme") === "cyber";
+      ctx.fillStyle = isCyber ? "rgba(5, 11, 20, 0.08)" : "rgba(2, 7, 5, 0.09)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = isCyber ? "#22D3EE" : "#15803D";
+      ctx.font = fontSize + "px ui-monospace, monospace";
+      for (let i = 0; i < drops.length; i++) {
+        const ch = glyphs[Math.floor(Math.random() * glyphs.length)];
+        ctx.fillText(ch, i * fontSize, drops[i] * fontSize);
+        if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+        drops[i] += 0.65;
+      }
+    }
+    setInterval(drawMatrix, 55);
+
+    document.getElementById("btn-theme-matrix").addEventListener("click", () => {
+      document.documentElement.setAttribute("data-theme", "matrix");
+      document.getElementById("btn-theme-matrix").classList.add("active");
+      document.getElementById("btn-theme-cyber").classList.remove("active");
+    });
+    document.getElementById("btn-theme-cyber").addEventListener("click", () => {
+      document.documentElement.setAttribute("data-theme", "cyber");
+      document.getElementById("btn-theme-cyber").classList.add("active");
+      document.getElementById("btn-theme-matrix").classList.remove("active");
+    });
+    document.getElementById("btn-toggle-rain").addEventListener("click", (e) => {
+      rainEnabled = !rainEnabled;
+      document.body.classList.toggle("rain-off", !rainEnabled);
+      e.target.textContent = rainEnabled ? "Matrix Rain: ON" : "Matrix Rain: OFF";
+      e.target.classList.toggle("active", rainEnabled);
+    });
+
+    // ===== App State =====
+    let report = null;
+    let sevFilter = "ALL";
+    let pendingAttachment = null;
+    let chatHistory = [];
+    let activeChatController = null;
+    const actionStates = {};
+
+    function esc(v) {
+      return String(v ?? "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    // Safe lightweight Markdown formatter for AI replies (escaped first!)
+    function renderMarkdown(raw) {
+      let safe = esc(raw);
+      const codeBlocks = [];
+      safe = safe.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><button class="copy-code-btn" onclick="navigator.clipboard?.writeText(this.nextSibling.textContent)">Copy</button><code>${code.trim()}</code></pre>`);
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+      safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/^#{1,4}\s+(.+)$/gm, "<div style='font-weight:800;color:var(--accent);margin:8px 0 4px;'>$1</div>");
+      safe = safe.replace(/\n/g, "<br/>");
+      codeBlocks.forEach((html, idx) => { safe = safe.replace(`@@CODEBLOCK_${idx}@@`, html); });
+      return safe;
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["triage", "remediate", "network", "startup", "assistant"].forEach((t) => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      });
+    }
+    document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+    function renderFindings() {
+      if (!report) return;
+      const q = (document.getElementById("finding-search").value || "").toLowerCase();
+      const filtered = report.findings.filter((f) => {
+        if (sevFilter !== "ALL" && f.severity !== sevFilter) return false;
+        if (q && !(`${f.title} ${f.category} ${f.description}`).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const el = document.getElementById("findings-list");
+      if (!filtered.length) {
+        el.innerHTML = `<p style="color:var(--green); font-size:13px;">✓ No findings match this filter.</p>`;
+        return;
+      }
+      el.innerHTML = filtered.map((f) => `
+        <div class="finding-card ${esc(f.severity)}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span>
+            <span style="font-family:ui-monospace,monospace; font-size:11px; color:var(--muted);">${esc(f.category)}</span>
+          </div>
+          <div class="finding-title">${esc(f.title)}</div>
+          <div class="finding-desc">${esc(f.description)}</div>
+          <div class="finding-fix"><strong>Fix:</strong> ${esc(f.recommendation)}</div>
+          ${f.fix_action_id ? `<button class="btn-secondary jump-fix-btn" data-id="${esc(f.fix_action_id)}" style="width:fit-content;">Go to Fix →</button>` : ""}
+        </div>
+      `).join("");
+      el.querySelectorAll(".jump-fix-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          switchTab("remediate");
+          const row = document.getElementById("rem-row-" + btn.dataset.id);
+          if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    }
+
+    function renderRemediations() {
+      if (!report) return;
+      const groups = { "Cleanup": [], "Antivirus & OS": [], "Network": [], "Software Patch": [] };
+      report.remediations.forEach((r) => {
+        if (!groups[r.category]) groups[r.category] = [];
+        groups[r.category].push(r);
+      });
+      const icons = { "Cleanup": "🧹", "Antivirus & OS": "🛡", "Network": "🌐", "Software Patch": "📦" };
+      let html = "";
+      for (const [cat, items] of Object.entries(groups)) {
+        if (!items.length) continue;
+        html += `<div class="cat-header">${icons[cat] || "•"} ${esc(cat)} (${items.length})</div>`;
+        html += items.map((r) => {
+          const st = actionStates[r.id]?.status || "";
+          const rowCls = st === "done" ? "done" : (st === "fail" ? "fail" : "");
+          const btnLabel = st === "running" ? "Running..." : (st === "done" ? "✓ Done" : "Run Fix");
+          return `
+            <div class="rem-row ${rowCls}" id="rem-row-${esc(r.id)}">
+              <div style="flex:1; min-width:200px;">
+                <div style="font-weight:700; font-size:13px;">${esc(r.title)} ${r.requires_admin ? '<span class="sev sev-medium">ADMIN</span>' : ''}</div>
+                <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">${esc(r.description)}</div>
+              </div>
+              <button class="btn-primary run-rem-btn" data-id="${esc(r.id)}" data-title="${esc(r.title)}" ${st === "running" ? "disabled" : ""}>${btnLabel}</button>
+            </div>
+          `;
+        }).join("");
+      }
+      const listEl = document.getElementById("remediations-list");
+      listEl.innerHTML = html;
+      listEl.querySelectorAll(".run-rem-btn").forEach((btn) => {
+        btn.addEventListener("click", () => runRemediation(btn.dataset.id, btn.dataset.title));
+      });
+      renderProgressSidebar();
+    }
+
+    function renderProgressSidebar() {
+      const entries = Object.values(actionStates);
+      const total = entries.length;
+      const done = entries.filter((e) => e.status === "done").length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("prog-counter").textContent = `${done} / ${total} Fixed`;
+      document.getElementById("prog-fill").style.width = `${pct}%`;
+
+      const feed = document.getElementById("progress-feed");
+      feed.innerHTML = entries.slice().reverse().map((e) => {
+        const badge = e.status === "running"
+          ? `<span class="sev sev-low">RUNNING</span>`
+          : (e.status === "done" ? `<span class="sev sev-ok">FIXED</span>` : `<span class="sev sev-critical">NEEDS ATTENTION</span>`);
+        const hint = e.result?.error_hint ? `<div class="hint-box">💡 ${esc(e.result.error_hint)}</div>` : "";
+        const researchBtn = e.status === "fail"
+          ? `<button class="btn-secondary research-ai-btn" data-title="${esc(e.title)}" data-out="${esc(e.result?.output || "")}" style="margin-top:6px;">🔍 Research Fix with JN AI</button>`
+          : "";
+        return `
+          <div class="feed-item">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong>${esc(e.title)}</strong>${badge}
+            </div>
+            ${hint}
+            ${e.result?.output ? `<div class="log-mini">${esc(e.result.output)}</div>` : ""}
+            ${researchBtn}
+          </div>
+        `;
+      }).join("");
+
+      feed.querySelectorAll(".research-ai-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          switchTab("assistant");
+          sendChat(`My fix "${btn.dataset.title}" failed with:\n${btn.dataset.out}\n\nExplain why it failed and exact step-by-step instructions to fix it.`);
+        });
+      });
+    }
+
+    function renderReport(rep) {
+      report = rep;
+      document.getElementById("pc-title").textContent = `JN AI — ${rep.hostname}`;
+      document.getElementById("side-admin").textContent = rep.is_admin ? "ELEVATED" : "STANDARD";
+      document.getElementById("side-admin").style.color = rep.is_admin ? "var(--green)" : "var(--amber)";
+      document.getElementById("side-net").textContent = rep.internet_online ? "ONLINE" : "OFFLINE";
+
+      const critHigh = rep.findings.filter((f) => f.severity === "critical" || f.severity === "high").length;
+      const scoreEl = document.getElementById("k-score");
+      scoreEl.textContent = `${rep.health_score}`;
+      const scoreColor = rep.health_score >= 80 ? "var(--green)" : (rep.health_score >= 50 ? "var(--amber)" : "var(--red)");
+      scoreEl.style.color = scoreColor;
+      const arc = document.getElementById("score-arc");
+      arc.style.stroke = scoreColor;
+      arc.style.strokeDashoffset = String(125.6 - (125.6 * rep.health_score) / 100);
+
+      document.getElementById("k-crithigh").textContent = critHigh;
+      document.getElementById("k-junk").textContent = `${rep.cleanup.total_mb} MB`;
+      document.getElementById("k-apps").textContent = rep.outdated_apps.length;
+      document.getElementById("k-lan").textContent = rep.network.lan_devices.length;
+
+      document.getElementById("pill-findings").textContent = rep.findings.length;
+      document.getElementById("pill-rems").textContent = rep.remediations.length;
+      document.getElementById("pill-net").textContent = rep.network.listening_risk.length;
+      document.getElementById("pill-startup").textContent = rep.startup_items.length;
+
+      document.getElementById("net-ip").textContent = rep.network.local_ip || "—";
+      document.getElementById("net-gw").textContent = rep.network.gateway || "—";
+      document.getElementById("net-prof").textContent = rep.network.network_type || "—";
+      document.getElementById("net-gateway-alerts").innerHTML = (rep.network.gateway_alerts || []).map((a) =>
+        `<div class="hint-box" style="margin-bottom:8px;">⚠️ ${esc(a)}</div>`
+      ).join("");
+      document.getElementById("net-ports-tbody").innerHTML = rep.network.listening_risk.length
+        ? rep.network.listening_risk.map((p) =>
+            `<tr><td><code>${esc(p.address)}</code></td><td><strong>${esc(p.port)}</strong></td><td>${esc(p.service)}</td><td><span class="sev sev-${esc(p.risk)}">${esc(p.risk)}</span></td><td>${esc(p.advice)}</td></tr>`
+          ).join("")
+        : `<tr><td colspan="5" style="color:var(--green);">✓ No high-risk services exposed on all interfaces.</td></tr>`;
+      document.getElementById("net-arp-tbody").innerHTML = rep.network.lan_devices.length
+        ? rep.network.lan_devices.map((d) =>
+            `<tr><td><code>${esc(d.ip)}</code></td><td><code>${esc(d.mac)}</code></td><td>${esc(d.type)}</td></tr>`
+          ).join("")
+        : `<tr><td colspan="3" style="color:var(--muted);">No dynamic ARP neighbors cached yet.</td></tr>`;
+
+      document.getElementById("startup-tbody").innerHTML = rep.startup_items.map((s) =>
+        `<tr><td><strong>${esc(s.name)}</strong></td><td><code>${esc(s.location)}</code></td><td><code>${esc(s.command)}</code></td></tr>`
+      ).join("") || `<tr><td colspan="3" style="color:var(--muted);">No startup entries found.</td></tr>`;
+      document.getElementById("proc-tbody").innerHTML = rep.top_processes.map((p) =>
+        `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.pid)}</td><td>${esc(p.mem_mb)} MB</td><td>${esc(p.cpu_sec)}</td></tr>`
+      ).join("") || `<tr><td colspan="4" style="color:var(--muted);">No process data.</td></tr>`;
+
+      renderFindings();
+      renderRemediations();
+    }
+
+    async function runRemediation(actionId, title, skipConfirm = false) {
+      if (!skipConfirm && !confirm(`Approve and run '${title}' on this machine?`)) return;
+      actionStates[actionId] = { title, status: "running", result: null };
+      renderRemediations();
+      document.getElementById("status-line").textContent = `> EXECUTING: ${title}...`;
+      const res = await fetch("/api/remediate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action_id: actionId }),
+      });
+      const data = await res.json();
+      actionStates[actionId] = { title, status: data.success ? "done" : "fail", result: data };
+      renderRemediations();
+      document.getElementById("status-line").textContent = data.success
+        ? `> [OK] COMPLETED: ${title}`
+        : `> [WARN] ${title} needs attention — check Live Progress panel.`;
+      return data;
+    }
+
+    document.getElementById("btn-scan").addEventListener("click", async () => {
+      document.getElementById("status-line").textContent = "> SCANNING OS SECURITY, TEMP JUNK, HOME NETWORK, STARTUP & APPS...";
+      const res = await fetch("/api/scan", { method: "POST" });
+      if (!res.ok) { document.getElementById("status-line").textContent = "> SCAN FAILED."; return; }
+      const rep = await res.json();
+      renderReport(rep);
+      switchTab("triage");
+      document.getElementById("status-line").textContent = `> SCAN COMPLETE [${rep.hostname}] · SCORE ${rep.health_score}/100 · ${rep.findings.length} FINDING(S) · SAVED TO Reports\\`;
+    });
+
+    document.getElementById("btn-clean-all").addEventListener("click", async () => {
+      if (!report) return alert("Run a scan first.");
+      const cleanups = report.remediations.filter((r) => r.category === "Cleanup");
+      if (!cleanups.length || !confirm(`Run ${cleanups.length} safe cleanup action(s)?`)) return;
+      for (const c of cleanups) await runRemediation(c.id, c.title, true);
+    });
+
+    document.getElementById("btn-update-all").addEventListener("click", async () => {
+      if (!report) return alert("Run a scan first.");
+      const apps = report.remediations.filter((r) => r.kind === "winget-upgrade" || r.kind === "brew-upgrade");
+      if (!apps.length) return alert("No outdated apps to update.");
+      if (!confirm(`Update ${apps.length} outdated app(s) with live progress tracking?`)) return;
+      for (const a of apps) await runRemediation(a.id, a.title, true);
+    });
+
+    document.querySelectorAll("#sev-filters button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#sev-filters button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        sevFilter = btn.dataset.sev;
+        renderFindings();
+      });
+    });
+    document.getElementById("finding-search").addEventListener("input", renderFindings);
+
+    const providerKeyMeta = {
+      gemini: { url: "https://aistudio.google.com/apikey", placeholder: "Paste Gemini Key (AIza...)", label: "🔑 Gemini Key ↗" },
+      openai: { url: "https://platform.openai.com/api-keys", placeholder: "Paste OpenAI Key (sk-...)", label: "🔑 OpenAI Key ↗" },
+      claude: { url: "https://console.anthropic.com/settings/keys", placeholder: "Paste Claude Key (sk-ant-...)", label: "🔑 Claude Key ↗" },
+    };
+
+    document.getElementById("ai-mode").addEventListener("change", (ev) => {
+      const mode = ev.target.value;
+      const keyInput = document.getElementById("api-key");
+      const keyLink = document.getElementById("btn-get-key");
+      const meta = providerKeyMeta[mode];
+      if (meta) {
+        keyInput.placeholder = meta.placeholder;
+        keyLink.href = meta.url;
+        keyLink.textContent = meta.label;
+        keyLink.classList.remove("hidden");
+        if (!keyInput.value.trim()) {
+          window.open(meta.url, "_blank", "noopener,noreferrer");
+        }
+      } else {
+        keyInput.placeholder = "API Key (Gemini / OpenAI / Claude)";
+        keyLink.classList.add("hidden");
+      }
+    });
+
+    async function verifyApiKey() {
+      const keyInput = document.getElementById("api-key");
+      const modeSel = document.getElementById("ai-mode");
+      const btn = document.getElementById("btn-verify-key");
+      const banner = document.getElementById("key-verify-banner");
+      const apiKey = keyInput.value.trim();
+
+      banner.classList.remove("hidden");
+      if (!apiKey) {
+        banner.style.background = "rgba(248,113,113,0.12)";
+        banner.style.border = "1px solid rgba(248,113,113,0.4)";
+        banner.style.color = "var(--red)";
+        banner.textContent = "✕ Please paste an API key first.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Testing...";
+      banner.style.background = "var(--accent-dim)";
+      banner.style.border = "1px solid var(--border)";
+      banner.style.color = "var(--accent)";
+      banner.textContent = "⏳ Verifying API key with cloud provider...";
+
+      try {
+        const res = await fetch("/api/chat/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: modeSel.value, api_key: apiKey }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (modeSel.value === "auto" || modeSel.value === "local_llm") {
+            modeSel.value = data.mode;
+          }
+          banner.style.background = "rgba(16,185,129,0.14)";
+          banner.style.border = "1px solid rgba(16,185,129,0.5)";
+          banner.style.color = "var(--green)";
+          banner.textContent = `✓ Connected: ${data.provider} (ready to chat!)`;
+          document.getElementById("llm-status").textContent = `● Connected Cloud AI: ${data.provider}`;
+          document.getElementById("llm-status").style.color = "var(--green)";
+        } else {
+          banner.style.background = "rgba(248,113,113,0.12)";
+          banner.style.border = "1px solid rgba(248,113,113,0.45)";
+          banner.style.color = "var(--red)";
+          banner.textContent = `✕ Connection failed: ${data.error || "Invalid API key"}`;
+        }
+      } catch (err) {
+        banner.style.background = "rgba(248,113,113,0.12)";
+        banner.style.border = "1px solid rgba(248,113,113,0.45)";
+        banner.style.color = "var(--red)";
+        banner.textContent = `✕ Network error: ${err?.message || "Could not reach server"}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✓ Connect";
+      }
+    }
+
+    document.getElementById("btn-verify-key").addEventListener("click", verifyApiKey);
+    document.getElementById("api-key").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        verifyApiKey();
+      }
+    });
+
+    document.getElementById("btn-new-chat").addEventListener("click", () => {
+      chatHistory = [];
+      document.getElementById("chat-box").innerHTML = `<div class="bubble ai"><div class="bubble-meta">JN AI // NEURAL CORE</div>New session initialized. How can I help?</div>`;
+    });
+
+    document.getElementById("btn-attach").addEventListener("click", () => document.getElementById("chat-file").click());
+    document.getElementById("chat-file").addEventListener("change", (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) return alert("Please attach files under 8 MB.");
+      const reader = new FileReader();
+      reader.onload = () => {
+        const b64 = String(reader.result).split(",")[1] || "";
+        pendingAttachment = { file_name: file.name, mime_type: file.type || "application/octet-stream", data_base64: b64 };
+        const prev = document.getElementById("attach-preview");
+        prev.classList.remove("hidden");
+        prev.innerHTML = `<span class="attach-chip">📎 ${esc(file.name)} (${Math.round(file.size/1024)} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+        document.getElementById("rm-att").addEventListener("click", () => {
+          pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("btn-stop-chat").addEventListener("click", () => {
+      if (activeChatController) {
+        activeChatController.abort();
+        activeChatController = null;
+      }
+    });
+
+    async function sendChat(question) {
+      if (!question.trim() && !pendingAttachment) return;
+      if (activeChatController) activeChatController.abort();
+      activeChatController = new AbortController();
+
+      const stopBtn = document.getElementById("btn-stop-chat");
+      const sendBtn = document.getElementById("btn-send-chat");
+      stopBtn.classList.remove("hidden");
+      sendBtn.disabled = true;
+
+      const box = document.getElementById("chat-box");
+      const attCopy = pendingAttachment;
+      pendingAttachment = null;
+      document.getElementById("attach-preview").classList.add("hidden");
+      document.getElementById("attach-preview").innerHTML = "";
+      document.getElementById("chat-file").value = "";
+
+      const u = document.createElement("div");
+      u.className = "bubble user";
+      u.textContent = (attCopy ? `[Attached: ${attCopy.file_name}]\n` : "") + (question || "Analyze this file.");
+      box.appendChild(u);
+
+      const a = document.createElement("div");
+      a.className = "bubble ai";
+      a.innerHTML = `<div class="bubble-meta">JN AI // THINKING</div><span class="pulse-dot"></span> Processing neural inference...`;
+      box.appendChild(a);
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: activeChatController.signal,
+          body: JSON.stringify({
+            question: question || "Please interpret this attached file and highlight any issues or action steps.",
+            history: chatHistory,
+            web_search: document.getElementById("chk-web-search").checked,
+            mode: document.getElementById("ai-mode").value,
+            api_key: document.getElementById("api-key").value.trim(),
+            attachment: attCopy,
+          }),
+        });
+        const data = await res.json();
+        const replyText = data.answer || data.error || "";
+        a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN AI")}</div>${renderMarkdown(replyText)}`;
+        if (data.answer) {
+          chatHistory.push({ role: "user", content: question || "Analyze attachment" });
+          chatHistory.push({ role: "assistant", content: data.answer });
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          a.innerHTML = `<div class="bubble-meta">JN AI // STOPPED</div><span style="color:var(--amber);">■ Generation stopped by user.</span>`;
+        } else {
+          a.innerHTML = `<div class="bubble-meta">JN AI // ERROR</div>${esc(err?.message || "Request failed")}`;
+        }
+      } finally {
+        activeChatController = null;
+        stopBtn.classList.add("hidden");
+        sendBtn.disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    document.getElementById("btn-send-chat").addEventListener("click", () => {
+      const inp = document.getElementById("chat-input");
+      const q = inp.value; inp.value = "";
+      sendChat(q);
+    });
+    document.getElementById("chat-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btn-send-chat").click();
+    });
+    document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
+
+    async function pollState() {
+      const r = await fetch("/api/state");
+      if (!r.ok) return;
+      const d = await r.json();
+      document.getElementById("side-admin").textContent = d.is_admin ? "ELEVATED" : "STANDARD";
+      document.getElementById("side-admin").style.color = d.is_admin ? "var(--green)" : "var(--amber)";
+      document.getElementById("side-net").textContent = d.online ? "ONLINE" : "OFFLINE";
+      if (d.local_llm) {
+        document.getElementById("llm-status").textContent = `● ${d.local_llm}`;
+        document.getElementById("llm-status").style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--accent)";
+      }
+      if (d.report && !report) renderReport(d.report);
+      if (d.portable_llm && d.portable_llm.status === "starting") setTimeout(pollState, 2000);
+    }
+    pollState();
+  </script>
+</body>
+</html>

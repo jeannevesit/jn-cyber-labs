@@ -1,0 +1,14 @@
+*
+!pyproject.toml
+!README.md
+!src/
+!src/**
+!docs/
+!docs/**
+!labs/
+!labs/traffic-lab/
+!labs/traffic-lab/samples/
+!labs/traffic-lab/samples/lesson01-sample.pcap
+**/__pycache__/
+!scripts/
+!scripts/Collect-WindowsPatchReport.ps1

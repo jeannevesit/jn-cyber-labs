@@ -1,6 +1,6 @@
 """Tests for JN Shark v0.1 CLI and protocol/finding analysis."""
 
-from scapy.all import ARP, DNS, DNSQR, IP, TCP, UDP, Raw  # type: ignore[attr-defined]
+from scapy.all import ARP, DNS, DNSQR, IP, TCP, UDP, IPv6, Raw  # type: ignore[attr-defined]
 from typer.testing import CliRunner
 
 from jn_core.models import Severity
@@ -52,3 +52,13 @@ def test_summarize_decodes_http_dns_tls_and_arp() -> None:
     assert arp_summary.protocol == "ARP"
     assert arp_summary.status == "Review"
     assert arp_finding is None
+
+
+def test_summarize_preserves_ipv6_endpoints() -> None:
+    packet = IPv6(src="2001:db8::1", dst="2001:db8::2") / UDP(sport=12345, dport=12346)
+    summary, finding = summarize_packet(1, packet)
+
+    assert summary.source == "2001:db8::1"
+    assert summary.destination == "2001:db8::2"
+    assert summary.protocol == "UDP"
+    assert finding is None

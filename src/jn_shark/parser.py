@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from scapy.all import ARP, DNS, DNSQR, IP, TCP, UDP, Raw, rdpcap  # type: ignore[attr-defined]
+from scapy.all import ARP, DNS, DNSQR, IP, TCP, UDP, IPv6, Raw, rdpcap  # type: ignore[attr-defined]
 
 from jn_core.models import Finding, Severity
 
@@ -79,8 +79,8 @@ def summarize_packet(index: int, packet) -> tuple[PacketSummary, Finding | None]
         info = f"{op_label} {destination} (from {source})"
         status = "Review"
 
-    elif packet.haslayer(IP):
-        ip = packet[IP]
+    elif IP in packet or IPv6 in packet:
+        ip = packet[IP] if IP in packet else packet[IPv6]
         source = str(ip.src)
         destination = str(ip.dst)
 
@@ -132,7 +132,7 @@ def summarize_packet(index: int, packet) -> tuple[PacketSummary, Finding | None]
                 else:
                     info = f"DNS {src_port} -> {dst_port}"
         else:
-            protocol = f"IP/{ip.proto}"
+            protocol = f"IP/{ip.proto}" if IP in packet else f"IPv6/{ip.nh}"
 
     summary = PacketSummary(
         index=index,
