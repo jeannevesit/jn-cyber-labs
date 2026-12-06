@@ -280,7 +280,10 @@
             <h2 style="margin:0;">JN Rescue AI Assistant (Multimodal: Text, Images, PDFs & Logs)</h2>
             <p style="font-size:12px; color:var(--muted);" id="llm-status">Auto mode: uses Gemini key if set → local LM Studio/Ollama/llama.cpp → Built-in Offline Analyst.</p>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <label style="font-size:12px; color:var(--cyan); display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card2);">
+              <input type="checkbox" id="chk-web-search" checked /> 🌐 Web Search
+            </label>
             <select id="ai-mode">
               <option value="auto">Auto (Best Available)</option>
               <option value="gemini">Gemini 2.5 Flash (Images + PDFs)</option>
@@ -605,6 +608,7 @@
         body: JSON.stringify({
           question: question || "Please interpret this attached file and highlight any issues or action steps.",
           history: chatHistory,
+          web_search: document.getElementById("chk-web-search").checked,
           mode: document.getElementById("ai-mode").value,
           gemini_key: document.getElementById("gemini-key").value.trim(),
           attachment: attCopy,

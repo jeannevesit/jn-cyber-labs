@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -31,11 +33,18 @@ type ChatRequest struct {
 	Question   string          `json:"question"`
 	History    []ChatTurn      `json:"history,omitempty"`
 	Mode       string          `json:"mode"` // auto | offline | local_llm | gemini
+	WebSearch  bool            `json:"web_search"`
 	GeminiKey  string          `json:"gemini_key"`
 	LocalURL   string          `json:"local_url"`
 	Model      string          `json:"model"`
 	Attachment *ChatAttachment `json:"attachment,omitempty"`
 }
+
+var (
+	thinkBlockRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
+	ddgSnippetRe = regexp.MustCompile(`(?s)class="result__snippet"[^>]*>(.*?)</a>`)
+	htmlTagRe    = regexp.MustCompile(`<[^>]+>`)
+)
 
 type PortableLLMState struct {
 	mu          sync.Mutex
@@ -61,7 +70,7 @@ func usbRootCandidates() []string {
 	}
 }
 
-func findPortableLLMBinaryAndModel() (string, string, string) {
+func findPortableLLMBinaryAndModel() (string, string, string, string) {
 	var subDir, binName string
 	switch runtime.GOOS {
 	case "windows":
@@ -84,12 +93,18 @@ func findPortableLLMBinaryAndModel() (string, string, string) {
 		modelsDir := filepath.Join(llmDir, "models")
 		binRoot := filepath.Join(llmDir, subDir)
 
-		var foundModel string
+		var foundModel, foundMMProj string
 		if entries, err := os.ReadDir(modelsDir); err == nil {
 			for _, e := range entries {
-				if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".gguf") && !strings.HasPrefix(e.Name(), "._") {
-					foundModel = filepath.Join(modelsDir, e.Name())
-					break
+				name := e.Name()
+				low := strings.ToLower(name)
+				if e.IsDir() || strings.HasPrefix(name, "._") || !strings.HasSuffix(low, ".gguf") {
+					continue
+				}
+				if strings.Contains(low, "mmproj") {
+					foundMMProj = filepath.Join(modelsDir, name)
+				} else if foundModel == "" {
+					foundModel = filepath.Join(modelsDir, name)
 				}
 			}
 		}
@@ -97,7 +112,6 @@ func findPortableLLMBinaryAndModel() (string, string, string) {
 			continue
 		}
 
-		// Walk binRoot up to 2 levels in case tar.gz extracted into a subfolder (e.g. build/bin/llama-server)
 		var foundBin string
 		_ = filepath.WalkDir(binRoot, func(path string, d os.DirEntry, err error) error {
 			if err != nil || foundBin != "" {
@@ -109,10 +123,10 @@ func findPortableLLMBinaryAndModel() (string, string, string) {
 			return nil
 		})
 		if foundBin != "" {
-			return foundBin, foundModel, filepath.Base(foundModel)
+			return foundBin, foundModel, foundMMProj, filepath.Base(foundModel)
 		}
 	}
-	return "", "", ""
+	return "", "", "", ""
 }
 
 func startPortableUSBLLM() {
@@ -121,14 +135,13 @@ func startPortableUSBLLM() {
 		portableLLM.mu.Unlock()
 		return
 	}
-	binPath, modelPath, modelName := findPortableLLMBinaryAndModel()
+	binPath, modelPath, mmprojPath, modelName := findPortableLLMBinaryAndModel()
 	if binPath == "" || modelPath == "" {
 		portableLLM.status = "not_found"
 		portableLLM.mu.Unlock()
 		return
 	}
 
-	// If something is already healthy on port 8081, reuse it
 	if isLlamaHealthOK(portableLLM.port) {
 		portableLLM.status = "ready"
 		portableLLM.modelName = modelName
@@ -149,14 +162,18 @@ func startPortableUSBLLM() {
 		threads = 8
 	}
 
-	cmd := exec.Command(
-		binPath,
+	args := []string{
 		"-m", modelPath,
 		"--host", "127.0.0.1",
 		"--port", fmt.Sprintf("%d", portableLLM.port),
 		"--ctx-size", "4096",
 		"--threads", fmt.Sprintf("%d", threads),
-	)
+	}
+	if mmprojPath != "" {
+		args = append(args, "--mmproj", mmprojPath)
+	}
+
+	cmd := exec.Command(binPath, args...)
 	cmd.Dir = filepath.Dir(binPath)
 	// Ensure macOS finds adjacent dylibs inside the portable folder
 	if runtime.GOOS == "darwin" {
@@ -313,8 +330,59 @@ func extractAttachmentText(att *ChatAttachment) string {
 	return ""
 }
 
+func fetchFreeWebSnippets(query string) string {
+	if !checkInternetOnline() || strings.TrimSpace(query) == "" {
+		return ""
+	}
+	client := &http.Client{Timeout: 6 * time.Second}
+	searchURL := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)
+	req, err := http.NewRequest("GET", searchURL, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; JN-Rescue-AI/2.0)")
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 200*1024))
+	if err != nil {
+		return ""
+	}
+	matches := ddgSnippetRe.FindAllStringSubmatch(string(bodyBytes), 5)
+	if len(matches) == 0 {
+		return ""
+	}
+	var lines []string
+	for i, m := range matches {
+		clean := strings.TrimSpace(htmlTagRe.ReplaceAllString(m[1], ""))
+		clean = strings.ReplaceAll(clean, "&quot;", "\"")
+		clean = strings.ReplaceAll(clean, "&amp;", "&")
+		clean = strings.ReplaceAll(clean, "&#x27;", "'")
+		if clean != "" {
+			lines = append(lines, fmt.Sprintf("%d. %s", i+1, clean))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Live Web Search Results (" + time.Now().Format("2006-01-02") + "):\n" + strings.Join(lines, "\n")
+}
+
 func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (string, error) {
-	systemMsg := "You are JN Rescue AI, a smart, helpful general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running 100% locally from Jean Neves's portable USB toolkit. Answer any question clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer, security, or system issues.\n\nOptional PC Diagnostic Context:\n" + sysCtx
+	today := time.Now().Format("2006-01-02")
+	webCtx := ""
+	if req.WebSearch {
+		webCtx = fetchFreeWebSnippets(req.Question)
+	}
+	systemMsg := fmt.Sprintf(
+		"Today's date is %s. You are JN Rescue AI, a smart general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running locally from Jean Neves's portable USB toolkit. Answer clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer or security.\n\nOptional PC Diagnostic Context:\n%s",
+		today, sysCtx,
+	)
+	if webCtx != "" {
+		systemMsg += "\n\nUse these fresh web search results to answer accurately:\n" + webCtx
+	}
 
 	messages := []map[string]any{
 		{"role": "system", "content": systemMsg},
@@ -351,10 +419,11 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 	messages = append(messages, map[string]any{"role": "user", "content": userContent})
 
 	payload := map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0.4,
-		"max_tokens":  1024,
+		"model":                model,
+		"messages":             messages,
+		"temperature":          0.4,
+		"max_tokens":           1024,
+		"chat_template_kwargs": map[string]any{"enable_thinking": false},
 	}
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 120 * time.Second}
@@ -377,7 +446,8 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
 		return "", fmt.Errorf("unexpected response from local LLM")
 	}
-	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+	content := thinkBlockRe.ReplaceAllString(parsed.Choices[0].Message.Content, "")
+	return strings.TrimSpace(content), nil
 }
 
 func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error) {
