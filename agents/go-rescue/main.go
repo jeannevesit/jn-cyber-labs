@@ -193,6 +193,54 @@ func main() {
 		_, _ = w.Write([]byte(buildMarkdownReport(rep)))
 	})
 
+	mux.HandleFunc("/api/chat/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		var req ChatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "Invalid JSON"})
+			return
+		}
+		apiKey := strings.TrimSpace(req.APIKey)
+		if apiKey == "" {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "Please paste an API key first."})
+			return
+		}
+		mode := req.Mode
+		if mode == "auto" || mode == "local_llm" || mode == "" {
+			switch {
+			case strings.HasPrefix(apiKey, "sk-ant-"):
+				mode = "claude"
+			case strings.HasPrefix(apiKey, "sk-"):
+				mode = "openai"
+			default:
+				mode = "gemini"
+			}
+		}
+
+		pingReq := ChatRequest{Question: "Reply with OK only.", Mode: mode, APIKey: apiKey}
+		var label string
+		var err error
+		switch mode {
+		case "gemini":
+			_, label, err = askGeminiMultimodal(r.Context(), apiKey, "", pingReq)
+		case "openai":
+			_, label, err = askOpenAICloud(r.Context(), apiKey, "", pingReq)
+		case "claude":
+			_, label, err = askClaudeCloud(r.Context(), apiKey, "", pingReq)
+		default:
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "Unsupported provider."})
+			return
+		}
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "mode": mode, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "mode": mode, "provider": label})
+	})
+
 	mux.HandleFunc("/api/chat", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, 405, map[string]string{"error": "POST required"})

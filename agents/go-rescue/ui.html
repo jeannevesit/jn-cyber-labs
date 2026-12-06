@@ -414,11 +414,13 @@
               <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
               <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
             </select>
-            <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:210px;" />
+            <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:200px;" />
+            <button class="btn-primary" id="btn-verify-key" style="padding:8px 12px;" title="Validate and connect API key">✓ Connect</button>
             <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" title="Open official API key page">🔑 Get Key ↗</a>
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
         </div>
+        <div id="key-verify-banner" class="hidden" style="font-family:ui-monospace,monospace; font-size:12px; padding:7px 10px; border-radius:7px; margin-bottom:8px;"></div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
           <button class="btn-secondary quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">🦠 Virus / Slow PC</button>
@@ -772,6 +774,71 @@
       } else {
         keyInput.placeholder = "API Key (Gemini / OpenAI / Claude)";
         keyLink.classList.add("hidden");
+      }
+    });
+
+    async function verifyApiKey() {
+      const keyInput = document.getElementById("api-key");
+      const modeSel = document.getElementById("ai-mode");
+      const btn = document.getElementById("btn-verify-key");
+      const banner = document.getElementById("key-verify-banner");
+      const apiKey = keyInput.value.trim();
+
+      banner.classList.remove("hidden");
+      if (!apiKey) {
+        banner.style.background = "rgba(248,113,113,0.12)";
+        banner.style.border = "1px solid rgba(248,113,113,0.4)";
+        banner.style.color = "var(--red)";
+        banner.textContent = "✕ Please paste an API key first.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Testing...";
+      banner.style.background = "var(--accent-dim)";
+      banner.style.border = "1px solid var(--border)";
+      banner.style.color = "var(--accent)";
+      banner.textContent = "⏳ Verifying API key with cloud provider...";
+
+      try {
+        const res = await fetch("/api/chat/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: modeSel.value, api_key: apiKey }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          if (modeSel.value === "auto" || modeSel.value === "local_llm") {
+            modeSel.value = data.mode;
+          }
+          banner.style.background = "rgba(16,185,129,0.14)";
+          banner.style.border = "1px solid rgba(16,185,129,0.5)";
+          banner.style.color = "var(--green)";
+          banner.textContent = `✓ Connected: ${data.provider} (ready to chat!)`;
+          document.getElementById("llm-status").textContent = `● Connected Cloud AI: ${data.provider}`;
+          document.getElementById("llm-status").style.color = "var(--green)";
+        } else {
+          banner.style.background = "rgba(248,113,113,0.12)";
+          banner.style.border = "1px solid rgba(248,113,113,0.45)";
+          banner.style.color = "var(--red)";
+          banner.textContent = `✕ Connection failed: ${data.error || "Invalid API key"}`;
+        }
+      } catch (err) {
+        banner.style.background = "rgba(248,113,113,0.12)";
+        banner.style.border = "1px solid rgba(248,113,113,0.45)";
+        banner.style.color = "var(--red)";
+        banner.textContent = `✕ Network error: ${err?.message || "Could not reach server"}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✓ Connect";
+      }
+    }
+
+    document.getElementById("btn-verify-key").addEventListener("click", verifyApiKey);
+    document.getElementById("api-key").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        verifyApiKey();
       }
     });
 
