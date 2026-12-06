@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
@@ -37,6 +38,8 @@ WALKTHROUGHS_DIR = REPO_ROOT / "docs" / "lessons" / "walkthroughs"
 MEDIA_DIR = REPO_ROOT / "labs" / "media"
 SAMPLE_PCAP = REPO_ROOT / "labs" / "traffic-lab" / "samples" / "lesson01-sample.pcap"
 STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+MAX_CAPTURE_BYTES = 16 * 1024 * 1024
+MAX_CAPTURE_PACKETS = 5000
 
 app = FastAPI(
     title="JN Nexus AI — Academy & Security Engineering Platform",
@@ -82,6 +85,8 @@ def _serialize_report(pcap_path: Path, limit: int = 200) -> dict[str, Any]:
         "filename": report.filename,
         "packet_count": len(report.packets),
         "host_count": len(report.hosts),
+        "packet_limit": limit,
+        "protocol_counts": dict(Counter(pkt.protocol for pkt in report.packets)),
         "finding_count": len(report.findings),
         "hosts": report.hosts,
         "packets": [pkt.to_dict() for pkt in report.packets],
@@ -164,7 +169,7 @@ def toggle_lesson(payload: LessonToggleRequest) -> dict[str, Any]:
 
 
 @app.get("/api/shark/sample")
-def analyze_sample_pcap(limit: int = 100) -> dict[str, Any]:
+def analyze_sample_pcap(limit: Annotated[int, Query(ge=1, le=MAX_CAPTURE_PACKETS)] = 100) -> dict[str, Any]:
     """Analyze the bundled Lesson 01 sample PCAP using JN Shark."""
     if not SAMPLE_PCAP.exists():
         raise HTTPException(status_code=404, detail="Sample PCAP not found.")
@@ -174,26 +179,35 @@ def analyze_sample_pcap(limit: int = 100) -> dict[str, Any]:
 @app.post("/api/shark/upload")
 async def upload_and_analyze_pcap(
     file: Annotated[UploadFile, File(...)],
-    limit: int = 200,
+    limit: Annotated[int, Query(ge=1, le=MAX_CAPTURE_PACKETS)] = 200,
 ) -> dict[str, Any]:
     """Upload a lab PCAP/PCAPNG file and analyze it with JN Shark."""
-    filename = file.filename or "capture.pcap"
+    filename = Path((file.filename or "capture.pcap").replace("\\", "/")).name
     if not filename.lower().endswith((".pcap", ".pcapng", ".cap")):
         raise HTTPException(status_code=400, detail="Only .pcap, .pcapng, or .cap files are supported.")
 
-    content = await file.read()
-    with tempfile.NamedTemporaryFile(suffix=Path(filename).suffix, delete=False) as tmp:
-        tmp.write(content)
-        tmp_path = Path(tmp.name)
-
+    tmp_path: Path | None = None
     try:
-        result = _serialize_report(tmp_path, limit=limit)
+        with tempfile.NamedTemporaryFile(suffix=Path(filename).suffix, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            total = 0
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_CAPTURE_BYTES:
+                    raise HTTPException(status_code=413, detail="Capture exceeds the upload size limit.")
+                tmp.write(chunk)
+        if not total:
+            raise HTTPException(status_code=400, detail="Capture is empty.")
+        try:
+            result = _serialize_report(tmp_path, limit=limit)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Unable to parse capture.") from exc
         result["filename"] = filename
         return result
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to parse PCAP: {exc}") from exc
     finally:
-        tmp_path.unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        await file.close()
 
 
 @app.get("/api/suite/samples")
