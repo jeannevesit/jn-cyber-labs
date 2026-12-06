@@ -61,13 +61,45 @@ for ARCH_PAIR in "arm64:JN-Sentinel-Windows-ARM64.zip:jn-sentinel-windows-arm64.
   STAGE="$(mktemp -d)"
   cp "${OUT_DIR}/${EXE_NAME}" "${STAGE}/${EXE_NAME}"
   printf '%s\r\n' "${NEXUS_URL}" > "${STAGE}/jn-nexus-url.txt"
-  cat > "${STAGE}/Start-JN-Sentinel.bat" <<BAT
+
+  cat > "${STAGE}/1-Scan-And-Report.bat" <<BAT
 @echo off
-title JN Sentinel — JN Cyber Labs
+title JN Sentinel — Host Security Scan
 echo Running JN Sentinel Host Security Scan...
 "%~dp0${EXE_NAME}" -pause
 BAT
-  (cd "${STAGE}" && zip -rq "${OUT_DIR}/${ZIP_NAME}" .)
+
+  cat > "${STAGE}/2-Apply-Local-Patches.bat" <<BAT
+@echo off
+title JN Sentinel — Local Patch Remediation
+echo Scanning and prompting for safe winget package upgrades...
+"%~dp0${EXE_NAME}" -remediate -pause
+BAT
+
+  cat > "${STAGE}/3-Sync-Approved-Patches.bat" <<BAT
+@echo off
+title JN Sentinel — Sync Approved Patches from JN Nexus AI
+echo Scanning, reporting, and applying ONLY patches approved in your JN Nexus AI dashboard...
+"%~dp0${EXE_NAME}" -sync-jobs -pause
+BAT
+
+  cat > "${STAGE}/4-Install-Daily-Task.ps1" <<PS1
+<#
+.SYNOPSIS
+    Registers a daily Windows Task Scheduler job ('JN-Sentinel-Daily-Sync') that scans
+    this host, reports findings to JN Nexus AI, and applies ONLY dashboard-approved patches.
+#>
+\$exePath = Join-Path \$PSScriptRoot "${EXE_NAME}"
+\$taskName = "JN-Sentinel-Daily-Sync"
+\$action = New-ScheduledTaskAction -Execute \$exePath -Argument "-sync-jobs"
+\$trigger = New-ScheduledTaskTrigger -Daily -At 9:00AM
+Register-ScheduledTask -TaskName \$taskName -Action \$action -Trigger \$trigger -Description "JN Cyber Labs automated host posture scan and approved patch sync" -Force
+Write-Host "[OK] Registered daily scheduled task '\$taskName' (runs daily at 09:00)." -ForegroundColor Green
+Write-Host "To remove later: Unregister-ScheduledTask -TaskName '\$taskName' -Confirm:\$false" -ForegroundColor Cyan
+Read-Host "Press Enter to close"
+PS1
+
+  (cd "${STAGE}" && rm -f "${OUT_DIR}/${ZIP_NAME}" && zip -rq "${OUT_DIR}/${ZIP_NAME}" .)
   rm -rf "${STAGE}"
 done
 

@@ -570,6 +570,18 @@
       </div>
 
       <div id="sentinel-status" style="font-size:13px; color:var(--cyan); margin-bottom:12px;"></div>
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:6px;">
+          <div>
+            <div class="section-title" style="margin:0;">Approved Remote Patch Queue (Pull-Based Orchestration)</div>
+            <p style="font-size:12px; color:var(--muted); margin-top:3px;">
+              Approve safe software updates below → Windows/macOS agents pull and apply them via <code>3-Sync-Approved-Patches.bat</code> or daily Task Scheduler.
+            </p>
+          </div>
+          <button class="filter-btn" id="btn-refresh-jobs">Refresh Queue</button>
+        </div>
+        <div id="sentinel-jobs-list"><p style="color:var(--muted); font-size:13px;">No remote patch jobs queued yet.</p></div>
+      </div>
       <div id="sentinel-hosts-container">
         <div class="card">
           <p style="color:var(--muted); font-size:13px;">No hosts scanned yet. Click <strong>"Scan This Machine Now"</strong> above to run a real macOS/Windows/Linux defensive audit.</p>
@@ -1276,6 +1288,29 @@
       }
     }
 
+    async function loadSentinelJobs() {
+      const res = await fetch("/api/sentinel/jobs");
+      if (!res.ok) return;
+      const jobs = await res.json();
+      const el = document.getElementById("sentinel-jobs-list");
+      if (!jobs.length) {
+        el.innerHTML = `<p style="color:var(--muted); font-size:13px;">No remote patch jobs queued yet.</p>`;
+        return;
+      }
+      el.innerHTML = jobs.map((j) => {
+        const badgeCls = j.status === "applied" ? "completed" : (j.status === "pending" ? "in_progress" : "review");
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 12px; border:1px solid var(--border); border-radius:8px; margin-top:8px; flex-wrap:wrap; background:rgba(6,11,21,0.6);">
+            <div>
+              <div style="font-size:13px; font-weight:600;">${escapeHtml(j.hostname)} · <span style="color:var(--cyan);">${escapeHtml(j.package)}</span></div>
+              <code style="font-size:11.5px; color:var(--muted);">${escapeHtml(j.display_command)}</code>
+            </div>
+            <span class="badge ${badgeCls}">${escapeHtml(j.status.toUpperCase())}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
     async function loadSentinelHosts() {
       const res = await fetch("/api/sentinel/hosts");
       if (!res.ok) return;
@@ -1287,21 +1322,30 @@
       if (!hosts.length) return;
       container.innerHTML = hosts.map((rep) => {
         const h = rep.host;
+        const isRemoteWindows = h.os_name === "Windows";
         const remsHtml = rep.remediations.length
-          ? rep.remediations.map((rem) => `
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; margin-top:8px; flex-wrap:wrap; background:rgba(6,11,21,0.6);">
-                <div>
-                  <div style="font-size:13px; font-weight:600;">${escapeHtml(rem.title)}</div>
-                  <code style="color:var(--cyan);">${escapeHtml(rem.display_command)}</code>
+          ? rep.remediations.map((rem) => {
+              let controls = `<span class="badge review">Manual Admin</span>`;
+              if (rem.auto_applicable) {
+                if (isRemoteWindows) {
+                  controls = `<button class="btn-primary sentinel-queue-btn" data-host="${escapeHtml(h.hostname)}" data-action="${escapeHtml(rem.id)}">Queue Approved Patch</button>`;
+                } else {
+                  controls = `
+                    <button class="filter-btn sentinel-patch-btn" data-action="${escapeHtml(rem.id)}" data-dry="true">Dry-Run</button>
+                    <button class="btn-primary sentinel-patch-btn" data-action="${escapeHtml(rem.id)}" data-dry="false">Approve & Apply</button>
+                  `;
+                }
+              }
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; margin-top:8px; flex-wrap:wrap; background:rgba(6,11,21,0.6);">
+                  <div>
+                    <div style="font-size:13px; font-weight:600;">${escapeHtml(rem.title)}</div>
+                    <code style="color:var(--cyan);">${escapeHtml(rem.display_command)}</code>
+                  </div>
+                  <div style="display:flex; gap:6px;">${controls}</div>
                 </div>
-                <div style="display:flex; gap:6px;">
-                  <button class="filter-btn sentinel-patch-btn" data-action="${escapeHtml(rem.id)}" data-dry="true">Dry-Run</button>
-                  ${rem.auto_applicable
-                    ? `<button class="btn-primary sentinel-patch-btn" data-action="${escapeHtml(rem.id)}" data-dry="false">Approve & Apply</button>`
-                    : `<span class="badge review">Manual Admin</span>`}
-                </div>
-              </div>
-            `).join("")
+              `;
+            }).join("")
           : `<p style="color:var(--green); font-size:13px;">✓ No pending patch actions for this host.</p>`;
 
         return `
@@ -1320,6 +1364,24 @@
           </div>
         `;
       }).join("");
+
+      container.querySelectorAll(".sentinel-queue-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const hostname = btn.dataset.host;
+          const actionId = btn.dataset.action;
+          const statusEl = document.getElementById("sentinel-status");
+          const res = await fetch("/api/sentinel/jobs/queue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hostname, action_id: actionId }),
+          });
+          const data = await res.json();
+          statusEl.textContent = res.ok
+            ? `Queued approved patch '${data.package}' for ${data.hostname} (${data.job_id}). Run 3-Sync-Approved-Patches.bat on Windows!`
+            : `Could not queue patch: ${data.detail}`;
+          await loadSentinelJobs();
+        });
+      });
 
       container.querySelectorAll(".sentinel-patch-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -1362,9 +1424,12 @@
       await refreshCopilotStore();
     });
 
+    document.getElementById("btn-refresh-jobs").addEventListener("click", loadSentinelJobs);
+
     loadProjects().catch((error) => { projectStatus.textContent = error.message; });
     loadSentinelDownloads();
     loadSentinelHosts();
+    loadSentinelJobs();
     loadProgress();
     loadLessons();
   </script>

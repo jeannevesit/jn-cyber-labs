@@ -18,6 +18,7 @@ from jn_sentinel.models import HostProfile, HostScanReport, RemediationAction
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
 SAFE_PKG_RE = re.compile(r"^[A-Za-z0-9._@+-]+$")
+SAFE_WINGET_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._+-]*\.[A-Za-z0-9._+-]+$")
 
 RISKY_LISTENING_PORTS: dict[int, tuple[str, Severity, str]] = {
     21: ("FTP", Severity.HIGH, "Disable FTP and migrate to SFTP."),
@@ -277,7 +278,11 @@ def _scan_windows_posture(
         if rc == 0 and out:
             for line in out.splitlines():
                 parts = re.split(r"\s{2,}", line.strip())
-                if len(parts) >= 4 and "." in parts[1] and SAFE_PKG_RE.fullmatch(parts[1]):
+                if (
+                    len(parts) >= 4
+                    and SAFE_WINGET_ID_RE.fullmatch(parts[1])
+                    and not re.fullmatch(r"\d+(\.\d+)+", parts[1])
+                ):
                     pkg_id = parts[1]
                     checked_os_pkgs += 1
                     findings.append(

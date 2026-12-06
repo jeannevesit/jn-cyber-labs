@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import uuid
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -56,6 +58,7 @@ app = FastAPI(
 project_store = ProjectStore(DATA_DIR / "nexus.sqlite3")
 host_reports: dict[str, HostScanReport] = {}
 local_remediations: dict[str, RemediationAction] = {}
+patch_jobs: dict[str, dict[str, Any]] = {}
 
 
 def require_project(project_id: Annotated[int, Query(ge=1)] = 1) -> int:
@@ -106,6 +109,20 @@ class PatchActionRequest(BaseModel):
 
     action_id: str
     dry_run: bool = True
+
+
+class QueuePatchJobRequest(BaseModel):
+    """Approve and queue an allowlisted software patch for a remote host to pull."""
+
+    hostname: str
+    action_id: str
+
+
+class PatchJobResultRequest(BaseModel):
+    """Execution result posted back by a remote JN Sentinel agent."""
+
+    success: bool
+    output: str = ""
 
 
 def _load_progress() -> dict[str, Any]:
@@ -536,3 +553,71 @@ def sentinel_download_artifact(artifact_id: str) -> FileResponse:
             detail=f"Artifact '{filename}' not built yet. Run 'bash agents/go-sentinel/build.sh'.",
         )
     return FileResponse(path, media_type="application/octet-stream", filename=filename)
+
+
+@app.post("/api/sentinel/jobs/queue")
+def sentinel_queue_patch_job(req: QueuePatchJobRequest) -> dict[str, Any]:
+    """Queue an approved, allowlisted software patch for a remote agent to pull."""
+    host_key = req.hostname.strip().lower()
+    report = host_reports.get(host_key)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"Host '{req.hostname}' not found.")
+
+    action = next((r for r in report.remediations if r.id == req.action_id), None)
+    if action is None:
+        raise HTTPException(status_code=404, detail=f"Action '{req.action_id}' not found for host.")
+    if not action.auto_applicable or action.requires_admin or not action.package:
+        raise HTTPException(status_code=403, detail="Only safe non-admin package upgrades can be queued.")
+    if action.ecosystem not in ("winget", "homebrew"):
+        raise HTTPException(status_code=403, detail=f"Ecosystem '{action.ecosystem}' is not allowed for remote pull.")
+
+    # Avoid duplicating an already pending job for the same host + action
+    for existing in patch_jobs.values():
+        if existing["hostname_key"] == host_key and existing["action_id"] == action.id and existing["status"] == "pending":
+            return existing
+
+    job_id = f"job-{uuid.uuid4().hex[:10]}"
+    job = {
+        "job_id": job_id,
+        "hostname": report.host.hostname,
+        "hostname_key": host_key,
+        "action_id": action.id,
+        "ecosystem": action.ecosystem,
+        "package": action.package,
+        "display_command": action.display_command,
+        "status": "pending",
+        "created_at": datetime.now(UTC).isoformat(),
+        "completed_at": None,
+        "output": "",
+    }
+    patch_jobs[job_id] = job
+    return job
+
+
+@app.get("/api/sentinel/jobs")
+def sentinel_list_all_jobs() -> list[dict[str, Any]]:
+    """List all queued and completed patch jobs across hosts."""
+    return sorted(patch_jobs.values(), key=lambda j: j["created_at"], reverse=True)
+
+
+@app.get("/api/sentinel/jobs/{hostname}")
+def sentinel_poll_host_jobs(hostname: str) -> list[dict[str, Any]]:
+    """Return pending approved patch jobs for a specific agent hostname."""
+    host_key = hostname.strip().lower()
+    return [
+        job
+        for job in patch_jobs.values()
+        if job["hostname_key"] == host_key and job["status"] == "pending"
+    ]
+
+
+@app.post("/api/sentinel/jobs/{job_id}/result")
+def sentinel_report_job_result(job_id: str, req: PatchJobResultRequest) -> dict[str, Any]:
+    """Record completion status reported back by the remote JN Sentinel agent."""
+    job = patch_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Patch job not found.")
+    job["status"] = "applied" if req.success else "failed"
+    job["completed_at"] = datetime.now(UTC).isoformat()
+    job["output"] = req.output[:2000]
+    return job

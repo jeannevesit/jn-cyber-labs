@@ -85,6 +85,8 @@ var riskyPorts = map[int]riskyPortMeta{
 }
 
 var safePkgRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]+$`)
+var safeWingetIDRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._+-]*\.[A-Za-z0-9._+-]+$`)
+var numericVersionRe = regexp.MustCompile(`^\d+(\.\d+)+$`)
 var lsofListenRe = regexp.MustCompile(`([*\[\]0-9a-fA-F.:]+):(\d+)\s+\(LISTEN\)`)
 
 func runCmd(timeout time.Duration, name string, args ...string) (int, string, string) {
@@ -308,7 +310,7 @@ func scanWindows(hostname string) ([]Finding, []RemediationAction, int) {
 			splitRe := regexp.MustCompile(`\s{2,}`)
 			for _, line := range strings.Split(out, "\n") {
 				parts := splitRe.Split(strings.TrimSpace(line), -1)
-				if len(parts) >= 4 && strings.Contains(parts[1], ".") && safePkgRe.MatchString(parts[1]) {
+				if len(parts) >= 4 && safeWingetIDRe.MatchString(parts[1]) && !numericVersionRe.MatchString(parts[1]) {
 					pkgID := parts[1]
 					osPkgs++
 					findings = append(findings, newFinding(
@@ -449,9 +451,159 @@ func loadDefaultPushURL() string {
 	return strings.TrimSpace(string(data))
 }
 
+type PatchJob struct {
+	JobID          string `json:"job_id"`
+	Hostname       string `json:"hostname"`
+	ActionID       string `json:"action_id"`
+	Ecosystem      string `json:"ecosystem"`
+	Package        string `json:"package"`
+	DisplayCommand string `json:"display_command"`
+	Status         string `json:"status"`
+}
+
+func executeAllowedPackagePatch(ecosystem, pkg string, dryRun bool) (bool, string) {
+	var cmdName string
+	var args []string
+
+	switch ecosystem {
+	case "winget":
+		if runtime.GOOS != "windows" {
+			return false, "winget patches only run on Windows hosts"
+		}
+		if !safeWingetIDRe.MatchString(pkg) || numericVersionRe.MatchString(pkg) {
+			return false, fmt.Sprintf("blocked non-allowlisted winget package ID: %q", pkg)
+		}
+		cmdName = "winget"
+		args = []string{
+			"upgrade", "--id", pkg, "--exact", "--silent",
+			"--accept-package-agreements", "--accept-source-agreements",
+		}
+	case "homebrew":
+		if runtime.GOOS != "darwin" {
+			return false, "homebrew patches only run on macOS hosts"
+		}
+		if !safePkgRe.MatchString(pkg) {
+			return false, fmt.Sprintf("blocked non-allowlisted homebrew package: %q", pkg)
+		}
+		cmdName = "brew"
+		args = []string{"upgrade", pkg}
+	default:
+		return false, fmt.Sprintf("ecosystem %q is not allowlisted for automated execution", ecosystem)
+	}
+
+	display := cmdName + " " + strings.Join(args, " ")
+	if dryRun {
+		return true, "[DRY-RUN] Would execute: " + display
+	}
+
+	fmt.Printf("  -> Running: %s\n", display)
+	rc, out, errOut := runCmd(3*time.Minute, cmdName, args...)
+	combined := strings.TrimSpace(out + "\n" + errOut)
+	if len(combined) > 1500 {
+		combined = combined[:1500]
+	}
+	if rc != 0 {
+		return false, fmt.Sprintf("exit %d: %s", rc, combined)
+	}
+	return true, combined
+}
+
+func runLocalRemediation(rems []RemediationAction, autoApprove bool, dryRun bool) {
+	var applicable []RemediationAction
+	for _, r := range rems {
+		if r.AutoApplicable && r.Package != nil && (r.Ecosystem == "winget" || r.Ecosystem == "homebrew") {
+			applicable = append(applicable, r)
+		}
+	}
+	if len(applicable) == 0 {
+		fmt.Println("\n[Remediation] No auto-applicable package updates pending.")
+		return
+	}
+
+	fmt.Printf("\n[Remediation] %d safe software update(s) available:\n", len(applicable))
+	reader := bufio.NewReader(os.Stdin)
+	approveAll := autoApprove
+
+	for _, action := range applicable {
+		pkg := *action.Package
+		doRun := approveAll
+		if !approveAll {
+			fmt.Printf("  Apply '%s' (%s)? [y=yes / n=skip / a=all]: ", action.Title, action.DisplayCommand)
+			ans, _ := reader.ReadString('\n')
+			ans = strings.ToLower(strings.TrimSpace(ans))
+			if ans == "a" {
+				approveAll = true
+				doRun = true
+			} else if ans == "y" || ans == "yes" {
+				doRun = true
+			}
+		}
+		if !doRun {
+			fmt.Printf("  [SKIP] %s\n", pkg)
+			continue
+		}
+		ok, out := executeAllowedPackagePatch(action.Ecosystem, pkg, dryRun)
+		if ok {
+			fmt.Printf("  [OK] %s\n", pkg)
+		} else {
+			fmt.Printf("  [FAIL] %s -> %s\n", pkg, out)
+		}
+	}
+}
+
+func syncApprovedJobs(baseURL, hostname string, dryRun bool) error {
+	endpoint := fmt.Sprintf("%s/api/sentinel/jobs/%s", strings.TrimRight(baseURL, "/"), strings.ToLower(hostname))
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(endpoint)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var jobs []PatchJob
+	if err := json.Unmarshal(body, &jobs); err != nil {
+		return err
+	}
+	if len(jobs) == 0 {
+		fmt.Println("[Sync] No pending dashboard-approved patch jobs for this host.")
+		return nil
+	}
+
+	fmt.Printf("[Sync] Executing %d dashboard-approved patch job(s)...\n", len(jobs))
+	for _, job := range jobs {
+		ok, output := executeAllowedPackagePatch(job.Ecosystem, job.Package, dryRun)
+		status := "applied"
+		if !ok {
+			status = "failed"
+		}
+		fmt.Printf("  [%s] %s (%s)\n", strings.ToUpper(status), job.Package, job.JobID)
+		if dryRun {
+			continue
+		}
+		resPayload, _ := json.Marshal(map[string]any{
+			"success": ok,
+			"output":  output,
+		})
+		resURL := fmt.Sprintf("%s/api/sentinel/jobs/%s/result", strings.TrimRight(baseURL, "/"), job.JobID)
+		rResp, rErr := client.Post(resURL, "application/json", bytes.NewReader(resPayload))
+		if rErr == nil {
+			_ = rResp.Body.Close()
+		}
+	}
+	return nil
+}
+
 func main() {
 	pushURL := flag.String("push", "", "Push scan report to JN Nexus AI URL (e.g. http://192.168.1.183:8000)")
 	outFile := flag.String("out", "", "Save JSON report to path (default: jn-sentinel-report-<hostname>.json)")
+	remediate := flag.Bool("remediate", false, "Prompt to apply safe local software patches (winget/homebrew)")
+	autoApprove := flag.Bool("auto-approve-packages", false, "Auto-approve allowlisted winget/homebrew package upgrades when -remediate is set")
+	syncJobs := flag.Bool("sync-jobs", false, "Pull and execute dashboard-approved patch jobs from JN Nexus AI")
+	dryRun := flag.Bool("dry-run", false, "Preview remediation commands without executing")
 	pauseOnExit := flag.Bool("pause", false, "Wait for Enter before exiting (auto-enabled on Windows double-click)")
 	flag.Parse()
 
@@ -528,9 +680,21 @@ func main() {
 	if *pushURL != "" {
 		if err := pushToNexus(*pushURL, payload); err != nil {
 			fmt.Fprintf(os.Stderr, "[ERROR] Failed to push report: %v\n", err)
-			if !shouldPause {
+			if !shouldPause && !*remediate && !*syncJobs {
 				os.Exit(1)
 			}
+		}
+	}
+
+	if *remediate {
+		runLocalRemediation(rems, *autoApprove, *dryRun)
+	}
+
+	if *syncJobs {
+		if *pushURL == "" {
+			fmt.Fprintln(os.Stderr, "[ERROR] -sync-jobs requires -push URL or jn-nexus-url.txt.")
+		} else if err := syncApprovedJobs(*pushURL, hostname, *dryRun); err != nil {
+			fmt.Fprintf(os.Stderr, "[ERROR] Failed syncing approved jobs: %v\n", err)
 		}
 	}
 

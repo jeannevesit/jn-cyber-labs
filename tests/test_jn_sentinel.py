@@ -114,3 +114,74 @@ def test_sentinel_download_endpoints() -> None:
 
     missing = client.get("/api/sentinel/download/not-real")
     assert missing.status_code == 404
+
+
+def test_remote_pull_based_patch_job_lifecycle() -> None:
+    win_report = HostScanReport(
+        host=HostProfile(
+            hostname="JeanAdmin",
+            os_name="Windows",
+            os_release="11",
+            os_version="10.0.22631",
+            architecture="AMD64",
+            python_version="go-native",
+            local_ip="192.168.1.99",
+        ),
+        checked_os_packages=1,
+        remediations=[
+            RemediationAction(
+                id="winget-upgrade-WiresharkFoundation.Wireshark",
+                title="Upgrade Wireshark",
+                ecosystem="winget",
+                package="WiresharkFoundation.Wireshark",
+                command=["winget", "upgrade", "--id", "WiresharkFoundation.Wireshark", "--exact"],
+                display_command="winget upgrade --id WiresharkFoundation.Wireshark --exact",
+                requires_admin=False,
+                auto_applicable=True,
+            ),
+            RemediationAction(
+                id="win-manual-fw",
+                title="Enable Firewall",
+                ecosystem="os",
+                command=["netsh"],
+                display_command="netsh advfirewall set allprofiles state on",
+                requires_admin=True,
+                auto_applicable=False,
+            ),
+        ],
+    )
+    ingest = client.post("/api/sentinel/ingest", json=win_report.model_dump(mode="json"))
+    assert ingest.status_code == 200
+
+    # Admin/OS actions cannot be queued for remote pull
+    blocked = client.post(
+        "/api/sentinel/jobs/queue",
+        json={"hostname": "JeanAdmin", "action_id": "win-manual-fw"},
+    )
+    assert blocked.status_code == 403
+
+    # Safe winget package upgrade can be queued
+    queued = client.post(
+        "/api/sentinel/jobs/queue",
+        json={"hostname": "JeanAdmin", "action_id": "winget-upgrade-WiresharkFoundation.Wireshark"},
+    )
+    assert queued.status_code == 200
+    job = queued.json()
+    assert job["status"] == "pending"
+
+    # Remote Windows agent polls pending jobs
+    polled = client.get("/api/sentinel/jobs/JeanAdmin")
+    assert polled.status_code == 200
+    assert any(j["job_id"] == job["job_id"] for j in polled.json())
+
+    # Remote agent posts execution result
+    done = client.post(
+        f"/api/sentinel/jobs/{job['job_id']}/result",
+        json={"success": True, "output": "Successfully installed Wireshark update"},
+    )
+    assert done.status_code == 200
+    assert done.json()["status"] == "applied"
+
+    # No longer returned in pending poll
+    polled_after = client.get("/api/sentinel/jobs/JeanAdmin")
+    assert all(j["job_id"] != job["job_id"] for j in polled_after.json())
