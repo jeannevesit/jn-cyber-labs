@@ -75,17 +75,20 @@ Network Suite             Web & App Suite        Infra & AI Suite
 python3 -m venv .venv
 source .venv/bin/activate
 
-# 2. Install the workspace in editable mode with dev tools
-pip install -e ".[dev]"
+# 2. Install the workspace in editable mode with web & dev tools
+pip install -e ".[web,dev]"
 
 # 3. Copy environment template (optional until AI modules are enabled)
 cp .env.example .env
 
 # 4. Run JN Shark CLI
-jn-shark --help
 jn-shark info
+jn-shark read labs/traffic-lab/samples/lesson01-sample.pcap
 
-# 5. Run test suite
+# 5. Launch the local JN Nexus AI Academy & Lab Dashboard (http://127.0.0.1:8000)
+jn-nexus serve
+
+# 6. Run test suite
 pytest
 ```
 

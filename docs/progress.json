@@ -1,0 +1,169 @@
+{
+  "brand": "JN Cyber Labs",
+  "academy": "JN AI Pentester Academy",
+  "founder": "Jean Neves",
+  "repo_url": "https://github.com/jeannevesit/jn-cyber-labs",
+  "current_week": 1,
+  "total_weeks": 24,
+  "modules": [
+    {
+      "id": "m01",
+      "weeks": "1-2",
+      "title": "Python, Linux & Packet Foundations",
+      "tool": "JN Forge + JN Shark v0.1",
+      "inspiration": "Kali Toolkit / Wireshark",
+      "category": "Network",
+      "status": "in_progress",
+      "progress": 65,
+      "lessons": [
+        {
+          "id": "m01-l01",
+          "title": "Lesson 01: Offensive Dev Environment & GitHub Monorepo",
+          "done": true
+        },
+        {
+          "id": "m01-l02",
+          "title": "Lesson 01B: JN Shark v0.1 — L2/L3/L4/L7 Parser & Plaintext HTTP Alerts",
+          "done": true
+        },
+        {
+          "id": "m01-l03",
+          "title": "Challenge 01: Add --protocol CLI filter & synthetic packet unit test",
+          "done": false
+        },
+        {
+          "id": "m01-l04",
+          "title": "Hands-on Lab: Capture live HTTP/DNS PCAP from Docker traffic-lab",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "weeks": "3-4",
+      "title": "Network Packet Analysis",
+      "tool": "JN Shark",
+      "inspiration": "Wireshark",
+      "category": "Network",
+      "status": "planned",
+      "progress": 10,
+      "lessons": [
+        { "id": "m02-l01", "title": "v0.2: Deep protocol decoding (DNS answers, HTTP headers, TLS SNI)", "done": false },
+        { "id": "m02-l02", "title": "v0.4-v0.6: Live capture, BPF filters & passive host mapping", "done": false },
+        { "id": "m02-l03", "title": "v0.8: AI Security Analyst integration (Gemini + Ollama)", "done": false }
+      ]
+    },
+    {
+      "id": "m03",
+      "weeks": "5-6",
+      "title": "Network Discovery",
+      "tool": "JN Radar",
+      "inspiration": "Nmap",
+      "category": "Network",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m04",
+      "weeks": "7-8",
+      "title": "OSINT & Reconnaissance",
+      "tool": "JN Spectre",
+      "inspiration": "Maltego",
+      "category": "Network",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m05",
+      "weeks": "9-10",
+      "title": "Vulnerability Assessment",
+      "tool": "JN Sentinel",
+      "inspiration": "Nessus / OpenVAS",
+      "category": "Network",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m06",
+      "weeks": "11-12",
+      "title": "Web Application Security",
+      "tool": "JN Proxy",
+      "inspiration": "Burp Suite",
+      "category": "Web Security",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m07",
+      "weeks": "13-14",
+      "title": "Web Security Testing",
+      "tool": "JN Phantom",
+      "inspiration": "OWASP ZAP",
+      "category": "Web Security",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m08",
+      "weeks": "15-16",
+      "title": "Password Security",
+      "tool": "JN Cipher",
+      "inspiration": "Hashcat / John",
+      "category": "Identity",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m09",
+      "weeks": "17-18",
+      "title": "Active Directory Pentest",
+      "tool": "JN Hydra",
+      "inspiration": "BloodHound",
+      "category": "Identity",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m10",
+      "weeks": "19-20",
+      "title": "Cloud Security (GCP Focus)",
+      "tool": "JN Nimbus",
+      "inspiration": "ScoutSuite",
+      "category": "Cloud",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m11",
+      "weeks": "21-22",
+      "title": "AI & LLM Red Teaming",
+      "tool": "JN Cortex",
+      "inspiration": "Garak",
+      "category": "AI Red Team",
+      "status": "planned",
+      "progress": 0,
+      "lessons": []
+    },
+    {
+      "id": "m12",
+      "weeks": "23-24",
+      "title": "AI Agents & Platform Orchestration",
+      "tool": "JN Nexus AI",
+      "inspiration": "Unified Platform",
+      "category": "Platform",
+      "status": "in_progress",
+      "progress": 15,
+      "lessons": [
+        { "id": "m12-l01", "title": "v0.1: Local FastAPI Dashboard + Academy Tracker + JN Shark UI", "done": true }
+      ]
+    }
+  ]
+}

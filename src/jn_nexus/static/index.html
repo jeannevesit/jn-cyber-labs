@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JN Nexus AI — JN Cyber Labs</title>
+  <style>
+    :root {
+      --midnight: #080F1B;
+      --graphite: #131E2E;
+      --graphite-hover: #1A2940;
+      --border: #1E324B;
+      --cyan: #22D3EE;
+      --cyan-dim: rgba(34, 211, 238, 0.14);
+      --ice: #F1F5F9;
+      --muted: #94A3B8;
+      --amber: #FBBF24;
+      --amber-dim: rgba(251, 191, 36, 0.14);
+      --green: #34D399;
+      --green-dim: rgba(52, 211, 153, 0.14);
+      --red: #F87171;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--midnight);
+      color: var(--ice);
+      min-height: 100vh;
+      display: flex;
+    }
+
+    /* Sidebar */
+    aside {
+      width: 250px;
+      background: #060B15;
+      border-right: 1px solid var(--border);
+      padding: 24px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0E2238, #080F1B);
+      border: 1.5px solid var(--cyan);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: var(--cyan);
+      letter-spacing: 0.5px;
+      font-size: 16px;
+    }
+    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: 0.3px; }
+    .brand-sub { font-size: 11px; color: var(--muted); }
+
+    nav { display: flex; flex-direction: column; gap: 6px; }
+    .nav-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    .nav-btn:hover { background: var(--graphite); color: var(--ice); }
+    .nav-btn.active {
+      background: var(--cyan-dim);
+      border-color: rgba(34, 211, 238, 0.35);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      line-height: 1.5;
+    }
+    .sidebar-footer a { color: var(--cyan); text-decoration: none; }
+    .sidebar-footer a:hover { text-decoration: underline; }
+
+    /* Main Content */
+    main {
+      flex: 1;
+      padding: 28px 36px;
+      max-width: 1280px;
+      width: 100%;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 24px;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .header h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.3px; }
+    .header p { color: var(--muted); font-size: 14px; margin-top: 4px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--cyan-dim);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.3);
+    }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--graphite);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-value { font-size: 28px; font-weight: 700; color: var(--cyan); margin-top: 6px; }
+    .kpi-value.amber { color: var(--amber); }
+    .kpi-value.green { color: var(--green); }
+
+    /* Cards & Sections */
+    .section-title { font-size: 16px; font-weight: 600; margin: 20px 0 12px; }
+    .card {
+      background: var(--graphite);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+
+    /* Modules Grid */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .module-card {
+      background: var(--graphite);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .module-card.active-mod { border-color: rgba(34, 211, 238, 0.5); }
+    .mod-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .mod-weeks { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .badge.in_progress { background: var(--cyan-dim); color: var(--cyan); }
+    .badge.completed { background: var(--green-dim); color: var(--green); }
+    .badge.planned { background: rgba(148, 163, 184, 0.14); color: var(--muted); }
+    .badge.review { background: var(--amber-dim); color: var(--amber); }
+    .badge.normal { background: var(--green-dim); color: var(--green); }
+
+    .mod-tool { font-size: 16px; font-weight: 700; color: var(--ice); }
+    .mod-sub { font-size: 13px; color: var(--muted); }
+
+    .progress-bar {
+      width: 100%;
+      height: 7px;
+      background: #0B1422;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--cyan);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    /* Checklist */
+    .lesson-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+    .lesson-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(8, 15, 27, 0.55);
+      cursor: pointer;
+    }
+    .lesson-item:hover { background: rgba(8, 15, 27, 0.9); }
+    .lesson-item input { accent-color: var(--cyan); width: 15px; height: 15px; cursor: pointer; }
+    .lesson-item.done span { text-decoration: line-through; color: var(--muted); }
+
+    /* JN Shark Table & Controls */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .filter-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-btn {
+      background: var(--graphite);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+      background: var(--cyan-dim);
+    }
+    .btn-primary {
+      background: var(--cyan);
+      color: #06101D;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-primary:hover { opacity: 0.9; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr:hover td { background: var(--graphite-hover); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+    .finding-box {
+      border-left: 3px solid var(--amber);
+      background: rgba(251, 191, 36, 0.07);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-top: 12px;
+    }
+    .finding-title { color: var(--amber); font-weight: 700; font-size: 14px; }
+    .finding-meta { font-size: 12px; color: var(--cyan); margin: 6px 0; font-family: ui-monospace, monospace; }
+    .finding-desc { font-size: 13px; color: var(--ice); line-height: 1.5; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <div class="brand-badge">JN</div>
+      <div>
+        <div class="brand-title">JN NEXUS AI</div>
+        <div class="brand-sub">JN Cyber Labs · v0.1.0</div>
+      </div>
+    </div>
+    <nav>
+      <button class="nav-btn active" data-tab="academy">Academy & Progress</button>
+      <button class="nav-btn" data-tab="shark">JN Shark · PCAP Analyzer</button>
+    </nav>
+    <div class="sidebar-footer">
+      <strong>Jean Neves</strong><br />
+      Build. Analyze. Secure.<br />
+      <a href="https://github.com/jeannevesit/jn-cyber-labs" target="_blank" rel="noreferrer">GitHub Repository ↗</a>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ACADEMY TAB -->
+    <section id="tab-academy">
+      <div class="header">
+        <div>
+          <h1>JN AI Pentester Academy</h1>
+          <p>24-week Offensive Security Engineering roadmap — progress saved directly to <code>docs/progress.json</code></p>
+        </div>
+        <span class="pill">LAB MODE · AUTHORIZED SCOPE ONLY</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Active Week</div>
+          <div class="kpi-value" id="kpi-week">1 / 24</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Modules</div>
+          <div class="kpi-value" id="kpi-modules">12</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Lessons Done</div>
+          <div class="kpi-value green" id="kpi-lessons">0 / 0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Overall Completion</div>
+          <div class="kpi-value amber" id="kpi-overall">0%</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">Current Focus — Module 01 Checklist</div>
+        <p style="font-size:13px; color:var(--muted); margin-bottom:10px;">
+          Click any item as we complete it together in chat. Changes persist to your Git repository.
+        </p>
+        <div id="active-checklist" class="lesson-list"></div>
+      </div>
+
+      <div class="section-title">12-Tool Engineering Roadmap</div>
+      <div id="module-grid" class="module-grid"></div>
+    </section>
+
+    <!-- JN SHARK TAB -->
+    <section id="tab-shark" class="hidden">
+      <div class="header">
+        <div>
+          <h1>JN Shark — Intelligent Network Analyzer</h1>
+          <p>Live backend powered by <code>src/jn_shark/parser.py</code> (Scapy + <code>jn_core</code> Findings)</p>
+        </div>
+        <span class="pill" id="shark-filename">lesson01-sample.pcap</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Packets</div>
+          <div class="kpi-value" id="shark-packets">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Unique Hosts</div>
+          <div class="kpi-value" id="shark-hosts">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Security Findings</div>
+          <div class="kpi-value amber" id="shark-findings">0</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div class="filter-group" id="protocol-filters">
+            <button class="filter-btn active" data-proto="ALL">ALL</button>
+            <button class="filter-btn" data-proto="HTTP">HTTP</button>
+            <button class="filter-btn" data-proto="DNS">DNS</button>
+            <button class="filter-btn" data-proto="TLS">TLS</button>
+            <button class="filter-btn" data-proto="ARP">ARP</button>
+            <button class="filter-btn" data-proto="TCP">TCP</button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="file" id="pcap-upload" accept=".pcap,.pcapng,.cap" class="hidden" />
+            <button class="filter-btn" id="btn-load-sample">Reload Lab Sample</button>
+            <button class="btn-primary" id="btn-upload">Upload PCAP</button>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Source</th>
+              <th>Destination</th>
+              <th>Protocol</th>
+              <th>Len</th>
+              <th>Info</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="shark-table-body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">JN Security Analyst — Detected Findings</div>
+        <div id="shark-findings-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let sharkData = null;
+    let activeProto = "ALL";
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // Tab switching
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        document.getElementById("tab-academy").classList.toggle("hidden", tab !== "academy");
+        document.getElementById("tab-shark").classList.toggle("hidden", tab !== "shark");
+      });
+    });
+
+    async function loadProgress() {
+      const res = await fetch("/api/progress");
+      const data = await res.json();
+      renderProgress(data);
+    }
+
+    function renderProgress(data) {
+      document.getElementById("kpi-week").textContent = `${data.current_week} / ${data.total_weeks}`;
+      document.getElementById("kpi-modules").textContent = data.modules.length;
+
+      let totalLessons = 0;
+      let doneLessons = 0;
+      data.modules.forEach((m) => {
+        totalLessons += m.lessons.length;
+        doneLessons += m.lessons.filter((l) => l.done).length;
+      });
+      const avgProgress = Math.round(
+        data.modules.reduce((acc, m) => acc + (m.progress || 0), 0) / data.modules.length
+      );
+      document.getElementById("kpi-lessons").textContent = `${doneLessons} / ${totalLessons}`;
+      document.getElementById("kpi-overall").textContent = `${avgProgress}%`;
+
+      // Active Module 01 checklist
+      const activeMod = data.modules.find((m) => m.id === "m01") || data.modules[0];
+      const checklistEl = document.getElementById("active-checklist");
+      checklistEl.innerHTML = "";
+      activeMod.lessons.forEach((lesson) => {
+        const label = document.createElement("label");
+        label.className = `lesson-item ${lesson.done ? "done" : ""}`;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = lesson.done;
+        checkbox.addEventListener("change", async () => {
+          const resp = await fetch("/api/progress/toggle", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              module_id: activeMod.id,
+              lesson_id: lesson.id,
+              done: checkbox.checked,
+            }),
+          });
+          if (resp.ok) renderProgress(await resp.json());
+        });
+        const span = document.createElement("span");
+        span.textContent = lesson.title;
+        label.appendChild(checkbox);
+        label.appendChild(span);
+        checklistEl.appendChild(label);
+      });
+
+      // Module cards
+      const grid = document.getElementById("module-grid");
+      grid.innerHTML = "";
+      data.modules.forEach((mod) => {
+        const card = document.createElement("div");
+        card.className = `module-card ${mod.status === "in_progress" ? "active-mod" : ""}`;
+        card.innerHTML = `
+          <div class="mod-top">
+            <span class="mod-weeks">WEEKS ${mod.weeks} · ${mod.category}</span>
+            <span class="badge ${mod.status}">${mod.status.replace("_", " ")}</span>
+          </div>
+          <div class="mod-tool">${mod.tool}</div>
+          <div class="mod-sub">${mod.title} <span style="opacity:0.65">(${mod.inspiration})</span></div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${mod.progress}%"></div></div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    async function loadSamplePcap() {
+      const res = await fetch("/api/shark/sample");
+      sharkData = await res.json();
+      renderShark();
+    }
+
+    function renderShark() {
+      if (!sharkData) return;
+      document.getElementById("shark-filename").textContent = sharkData.filename;
+      document.getElementById("shark-packets").textContent = sharkData.packet_count;
+      document.getElementById("shark-hosts").textContent = sharkData.host_count;
+      document.getElementById("shark-findings").textContent = sharkData.finding_count;
+
+      const tbody = document.getElementById("shark-table-body");
+      tbody.innerHTML = "";
+      const filtered = activeProto === "ALL"
+        ? sharkData.packets
+        : sharkData.packets.filter((p) => p.protocol === activeProto);
+
+      filtered.forEach((pkt) => {
+        const tr = document.createElement("tr");
+        const statusCls = pkt.status === "Review" ? "review" : "normal";
+        tr.innerHTML = `
+          <td><code>${escapeHtml(pkt.index)}</code></td>
+          <td><code>${escapeHtml(pkt.source)}</code></td>
+          <td><code>${escapeHtml(pkt.destination)}</code></td>
+          <td><span style="color:var(--cyan); font-weight:700;">${escapeHtml(pkt.protocol)}</span></td>
+          <td>${escapeHtml(pkt.length)}</td>
+          <td><code>${escapeHtml(pkt.info || "-")}</code></td>
+          <td><span class="badge ${statusCls}">${escapeHtml(pkt.status)}</span></td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const findingsEl = document.getElementById("shark-findings-list");
+      findingsEl.innerHTML = "";
+      if (!sharkData.findings.length) {
+        findingsEl.innerHTML = `<p style="color:var(--muted); font-size:13px;">No security alerts detected in this capture.</p>`;
+      } else {
+        sharkData.findings.forEach((f) => {
+          const box = document.createElement("div");
+          box.className = "finding-box";
+          box.innerHTML = `
+            <div class="finding-title">${escapeHtml(f.title)} (${escapeHtml(f.severity.toUpperCase())})</div>
+            <div class="finding-meta">${escapeHtml(f.protocol)} · ${escapeHtml(f.source)} → ${escapeHtml(f.destination)}</div>
+            <div class="finding-desc">${escapeHtml(f.description)}<br/><strong>Recommendation:</strong> ${escapeHtml(f.recommendation || "")}</div>
+          `;
+          findingsEl.appendChild(box);
+        });
+      }
+    }
+
+    document.querySelectorAll("#protocol-filters .filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#protocol-filters .filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeProto = btn.dataset.proto;
+        renderShark();
+      });
+    });
+
+    document.getElementById("btn-load-sample").addEventListener("click", loadSamplePcap);
+    document.getElementById("btn-upload").addEventListener("click", () => {
+      document.getElementById("pcap-upload").click();
+    });
+    document.getElementById("pcap-upload").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/shark/upload", { method: "POST", body: form });
+      if (res.ok) {
+        sharkData = await res.json();
+        activeProto = "ALL";
+        renderShark();
+      } else {
+        const err = await res.json();
+        alert(err.detail || "Failed to parse PCAP.");
+      }
+    });
+
+    loadProgress();
+    loadSamplePcap();
+  </script>
+</body>
+</html>

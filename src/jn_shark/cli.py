@@ -11,7 +11,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from jn_shark import __version__
-from jn_shark.parser import inspect_pcap
+from jn_shark.parser import analyze_pcap
 
 app = typer.Typer(
     name="jn-shark",
@@ -45,30 +45,54 @@ def read(
     limit: Annotated[
         int,
         typer.Option("--limit", "-n", min=1, help="Maximum packets to display."),
-    ] = 20,
+    ] = 50,
 ) -> None:
-    """Inspect packets from a saved PCAP file (Module 01 — Lesson 01 starter)."""
-    summaries = inspect_pcap(pcap_path, limit=limit)
+    """Inspect packets and security findings from a saved PCAP file."""
+    report = analyze_pcap(pcap_path, limit=limit)
 
-    table = Table(title=f"JN Shark — {pcap_path.name}", border_style="cyan")
+    table = Table(
+        title=f"JN Shark — {report.filename} ({len(report.packets)} packets · {len(report.hosts)} hosts · {len(report.findings)} findings)",
+        border_style="cyan",
+    )
     table.add_column("#", style="dim", justify="right")
     table.add_column("Source", style="white")
     table.add_column("Destination", style="white")
-    table.add_column("Protocol", style="cyan")
+    table.add_column("Protocol", style="bold cyan")
     table.add_column("Length", justify="right")
+    table.add_column("Info", style="white")
     table.add_column("Status", style="yellow")
 
-    for summary in summaries:
+    for summary in report.packets:
+        status_cell = (
+            f"[bold yellow]{summary.status}[/bold yellow]"
+            if summary.status == "Review"
+            else f"[green]{summary.status}[/green]"
+        )
         table.add_row(
             str(summary.index),
             summary.source,
             summary.destination,
             summary.protocol,
             str(summary.length),
-            summary.status,
+            summary.info,
+            status_cell,
         )
 
     console.print(table)
+
+    for finding in report.findings:
+        console.print(
+            Panel(
+                f"[bold yellow]{finding.title}[/bold yellow] "
+                f"[dim]({finding.severity.value.upper()})[/dim]\n"
+                f"{finding.description}\n"
+                f"[cyan]Flow:[/cyan] {finding.source} -> {finding.destination}\n"
+                f"[cyan]Recommendation:[/cyan] {finding.recommendation}",
+                title="JN Security Alert",
+                border_style="yellow",
+                expand=False,
+            )
+        )
 
 
 if __name__ == "__main__":
