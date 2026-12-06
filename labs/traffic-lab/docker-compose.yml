@@ -1,0 +1,31 @@
+services:
+  web-target:
+    image: nginx:alpine
+    container_name: jn-lab-web
+    ports:
+      - "127.0.0.1:8080:80"
+    networks:
+      - jn_lab_net
+
+  traffic-client:
+    image: alpine:3.20
+    container_name: jn-lab-client
+    depends_on:
+      - web-target
+    networks:
+      - jn_lab_net
+    # Generates controlled plaintext HTTP and DNS lookups inside the isolated bridge network
+    command: >
+      sh -c "
+        apk add --no-cache curl tcpdump bind-tools >/dev/null 2>&1 &&
+        echo '[jn-lab-client] Ready. Generating periodic lab traffic to web-target...' &&
+        while true; do
+          curl -s -o /dev/null -H 'X-Lab-Session: jn-cyber-labs' http://web-target/ ;
+          nslookup web-target >/dev/null 2>&1 || true ;
+          sleep 3 ;
+        done
+      "
+
+networks:
+  jn_lab_net:
+    driver: bridge

@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+ENV/
+
+# Testing & linters
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*service-account*.json
+
+# Captured traffic, lab artifacts & local databases
+*.pcap
+*.pcapng
+*.cap
+!labs/**/samples/*.pcap
+*.db
+*.sqlite
+*.sqlite3
+data/
+reports/
+
+# OS & IDEs
+.DS_Store
+.vscode/
+.idea/
+*.swp
