@@ -99,9 +99,10 @@ def test_sentinel_download_endpoints() -> None:
     listing = client.get("/api/sentinel/downloads")
     assert listing.status_code == 200
     artifacts = {a["id"]: a for a in listing.json()["artifacts"]}
+    assert "macos-app-zip" in artifacts
+    assert "windows-arm64-zip" in artifacts
     assert "windows-ps1" in artifacts
     assert "universal-py" in artifacts
-    assert "windows-arm64-exe" in artifacts
 
     ps1 = client.get("/api/sentinel/download/windows-ps1")
     assert ps1.status_code == 200

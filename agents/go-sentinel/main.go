@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -435,10 +436,29 @@ func pushToNexus(baseURL string, body []byte) error {
 	return nil
 }
 
+func loadDefaultPushURL() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	cfgPath := filepath.Join(filepath.Dir(exe), "jn-nexus-url.txt")
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func main() {
 	pushURL := flag.String("push", "", "Push scan report to JN Nexus AI URL (e.g. http://192.168.1.183:8000)")
 	outFile := flag.String("out", "", "Save JSON report to path (default: jn-sentinel-report-<hostname>.json)")
+	pauseOnExit := flag.Bool("pause", false, "Wait for Enter before exiting (auto-enabled on Windows double-click)")
 	flag.Parse()
+
+	if *pushURL == "" {
+		*pushURL = loadDefaultPushURL()
+	}
+	shouldPause := *pauseOnExit || (runtime.GOOS == "windows" && flag.NFlag() == 0)
 
 	hostname, err := os.Hostname()
 	if err != nil || hostname == "" {
@@ -508,7 +528,14 @@ func main() {
 	if *pushURL != "" {
 		if err := pushToNexus(*pushURL, payload); err != nil {
 			fmt.Fprintf(os.Stderr, "[ERROR] Failed to push report: %v\n", err)
-			os.Exit(1)
+			if !shouldPause {
+				os.Exit(1)
+			}
 		}
+	}
+
+	if shouldPause {
+		fmt.Print("\nPress Enter to close...")
+		_, _ = bufio.NewReader(os.Stdin).ReadBytes('\n')
 	}
 }

@@ -470,6 +470,21 @@ def sentinel_patch_local(req: PatchActionRequest) -> dict[str, Any]:
 
 
 SENTINEL_ARTIFACTS: dict[str, tuple[str, Path, str]] = {
+    "macos-app-zip": (
+        "macOS Double-Click App (JN Sentinel.app — No Terminal!)",
+        REPO_ROOT / "dist" / "agents" / "JN-Sentinel-macOS.zip",
+        "JN-Sentinel-macOS.zip",
+    ),
+    "windows-arm64-zip": (
+        "Windows ARM64 Double-Click Bundle (UTM Apple Silicon)",
+        REPO_ROOT / "dist" / "agents" / "JN-Sentinel-Windows-ARM64.zip",
+        "JN-Sentinel-Windows-ARM64.zip",
+    ),
+    "windows-x64-zip": (
+        "Windows x64 Double-Click Bundle (Standard PC / Server)",
+        REPO_ROOT / "dist" / "agents" / "JN-Sentinel-Windows-x64.zip",
+        "JN-Sentinel-Windows-x64.zip",
+    ),
     "windows-ps1": (
         "Windows PowerShell Script (Zero Deps)",
         REPO_ROOT / "scripts" / "agents" / "jn-sentinel-windows.ps1",
@@ -480,25 +495,10 @@ SENTINEL_ARTIFACTS: dict[str, tuple[str, Path, str]] = {
         REPO_ROOT / "scripts" / "agents" / "jn-sentinel-agent.py",
         "jn-sentinel-agent.py",
     ),
-    "macos-sh": (
-        "macOS One-Command Launcher",
-        REPO_ROOT / "scripts" / "agents" / "jn-sentinel-macos.sh",
-        "jn-sentinel-macos.sh",
-    ),
     "macos-arm64": (
-        "macOS Apple Silicon Native Binary (Go)",
+        "macOS Apple Silicon CLI Binary (Go)",
         REPO_ROOT / "dist" / "agents" / "jn-sentinel-macos-arm64",
         "jn-sentinel-macos-arm64",
-    ),
-    "windows-arm64-exe": (
-        "Windows ARM64 Native .exe (UTM Apple Silicon)",
-        REPO_ROOT / "dist" / "agents" / "jn-sentinel-windows-arm64.exe",
-        "jn-sentinel-windows-arm64.exe",
-    ),
-    "windows-amd64-exe": (
-        "Windows x64 Native .exe (Standard PC / Server)",
-        REPO_ROOT / "dist" / "agents" / "jn-sentinel-windows-amd64.exe",
-        "jn-sentinel-windows-amd64.exe",
     ),
 }
 
