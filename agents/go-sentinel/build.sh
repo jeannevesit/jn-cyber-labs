@@ -16,57 +16,44 @@ CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o "${OUT_DIR}
 CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o "${OUT_DIR}/jn-sentinel-windows-arm64.exe" .
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "${OUT_DIR}/jn-sentinel-windows-amd64.exe" .
 
-echo "2/4 Packaging native macOS double-click app (JN Sentinel.app)..."
+echo "2/4 Packaging native macOS double-click app (JN Sentinel.app via osacompile)..."
+APP_STAGE="$(mktemp -d /tmp/jn-sentinel-stage.XXXXXX)"
+APP_TMP="${APP_STAGE}/JN Sentinel.app"
 APP_DIR="${OUT_DIR}/JN Sentinel.app"
 rm -rf "${APP_DIR}"
-mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 
-cp "${OUT_DIR}/jn-sentinel-macos-arm64" "${APP_DIR}/Contents/MacOS/jn-sentinel-bin"
-chmod +x "${APP_DIR}/Contents/MacOS/jn-sentinel-bin"
+SCRIPT_TMP="${APP_STAGE}/jn-sentinel.applescript"
+cat > "${SCRIPT_TMP}" <<APPLESCRIPT
+on run
+	display notification "Scanning local security posture & packages..." with title "JN Sentinel — JN Cyber Labs"
+	set appPath to POSIX path of (path to me)
+	set binPath to appPath & "Contents/Resources/jn-sentinel-bin"
+	set reportPath to (POSIX path of (path to desktop)) & "jn-sentinel-report.json"
+	set nexusURL to "http://127.0.0.1:8000"
+	set scanCmd to "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; " & quoted form of binPath & " -out " & quoted form of reportPath & " -push " & quoted form of nexusURL & " 2>&1 || " & quoted form of binPath & " -out " & quoted form of reportPath & " 2>&1"
+	try
+		set scanOutput to do shell script scanCmd
+	on error errMsg
+		set scanOutput to "Scan error: " & errMsg
+	end try
+	set btn to button returned of (display dialog scanOutput & return & return & "Report saved to Desktop." with title "JN Sentinel — JN Cyber Labs" buttons {"Close", "Open JN Nexus Dashboard"} default button "Open JN Nexus Dashboard")
+	if btn is "Open JN Nexus Dashboard" then
+		open location nexusURL
+	end if
+end run
+APPLESCRIPT
 
-cat > "${APP_DIR}/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key>
-  <string>JN Sentinel</string>
-  <key>CFBundleDisplayName</key>
-  <string>JN Sentinel</string>
-  <key>CFBundleIdentifier</key>
-  <string>com.jncyberlabs.sentinel</string>
-  <key>CFBundleVersion</key>
-  <string>0.1.0</string>
-  <key>CFBundleExecutable</key>
-  <string>jn-sentinel-launcher</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>LSUIElement</key>
-  <false/>
-</dict>
-</plist>
-PLIST
+osacompile -o "${APP_TMP}" "${SCRIPT_TMP}"
+cp "${OUT_DIR}/jn-sentinel-macos-arm64" "${APP_TMP}/Contents/Resources/jn-sentinel-bin"
+chmod +x "${APP_TMP}/Contents/Resources/jn-sentinel-bin"
+xattr -cr "${APP_TMP}" 2>/dev/null || true
+codesign --force --deep --sign - "${APP_TMP}"
+codesign --verify --deep --strict "${APP_TMP}"
 
-cat > "${APP_DIR}/Contents/MacOS/jn-sentinel-launcher" <<LAUNCHER
-#!/usr/bin/env bash
-set -uo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\$PATH"
-HERE="\$(cd "\$(dirname "\$0")" && pwd)"
-REPORT_FILE="\$HOME/Desktop/jn-sentinel-report-\$(hostname -s).json"
-NEXUS_URL="http://127.0.0.1:8000"
-LAN_URL="${NEXUS_URL}"
-
-OUTPUT="\$("\$HERE/jn-sentinel-bin" -out "\$REPORT_FILE" -push "\$NEXUS_URL" 2>&1 || "\$HERE/jn-sentinel-bin" -out "\$REPORT_FILE" 2>&1)"
-SUMMARY="\$(printf '%s\n' "\$OUTPUT" | head -n 12 | sed 's/"/\\"/g')"
-
-CHOICE="\$(osascript -e "button returned of (display dialog \"JN Sentinel Host Scan Complete:\n\n\$SUMMARY\n\nReport saved to Desktop.\" with title \"JN Sentinel — JN Cyber Labs\" buttons {\"Close\", \"Open JN Nexus Dashboard\"} default button \"Open JN Nexus Dashboard\")" 2>/dev/null || true)"
-if [[ "\$CHOICE" == "Open JN Nexus Dashboard" ]]; then
-  open "\$NEXUS_URL" || open "\$LAN_URL"
-fi
-LAUNCHER
-chmod +x "${APP_DIR}/Contents/MacOS/jn-sentinel-launcher"
-
-(cd "${OUT_DIR}" && rm -f JN-Sentinel-macOS.zip && zip -rq JN-Sentinel-macOS.zip "JN Sentinel.app")
+(cd "${APP_STAGE}" && rm -f "${OUT_DIR}/JN-Sentinel-macOS.zip" && zip -rq "${OUT_DIR}/JN-Sentinel-macOS.zip" "JN Sentinel.app")
+cp -R "${APP_TMP}" "${APP_DIR}"
+xattr -cr "${APP_DIR}" 2>/dev/null || true
+rm -rf "${APP_STAGE}"
 
 echo "3/4 Packaging Windows double-click ZIP bundles (preconfigured for ${NEXUS_URL})..."
 for ARCH_PAIR in "arm64:JN-Sentinel-Windows-ARM64.zip:jn-sentinel-windows-arm64.exe" "amd64:JN-Sentinel-Windows-x64.zip:jn-sentinel-windows-amd64.exe"; do
