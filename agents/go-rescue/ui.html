@@ -415,6 +415,7 @@
               <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
             </select>
             <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:210px;" />
+            <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" title="Open official API key page">🔑 Get Key ↗</a>
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
         </div>
@@ -748,6 +749,31 @@
       });
     });
     document.getElementById("finding-search").addEventListener("input", renderFindings);
+
+    const providerKeyMeta = {
+      gemini: { url: "https://aistudio.google.com/apikey", placeholder: "Paste Gemini Key (AIza...)", label: "🔑 Gemini Key ↗" },
+      openai: { url: "https://platform.openai.com/api-keys", placeholder: "Paste OpenAI Key (sk-...)", label: "🔑 OpenAI Key ↗" },
+      claude: { url: "https://console.anthropic.com/settings/keys", placeholder: "Paste Claude Key (sk-ant-...)", label: "🔑 Claude Key ↗" },
+    };
+
+    document.getElementById("ai-mode").addEventListener("change", (ev) => {
+      const mode = ev.target.value;
+      const keyInput = document.getElementById("api-key");
+      const keyLink = document.getElementById("btn-get-key");
+      const meta = providerKeyMeta[mode];
+      if (meta) {
+        keyInput.placeholder = meta.placeholder;
+        keyLink.href = meta.url;
+        keyLink.textContent = meta.label;
+        keyLink.classList.remove("hidden");
+        if (!keyInput.value.trim()) {
+          window.open(meta.url, "_blank", "noopener,noreferrer");
+        }
+      } else {
+        keyInput.placeholder = "API Key (Gemini / OpenAI / Claude)";
+        keyLink.classList.add("hidden");
+      }
+    });
 
     document.getElementById("btn-new-chat").addEventListener("click", () => {
       chatHistory = [];
