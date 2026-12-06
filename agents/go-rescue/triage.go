@@ -779,7 +779,7 @@ func explainKnownError(output string, rc int) string {
 	case strings.Contains(low, "1618"):
 		return "MSI exit 1618: Another Windows installation is already running in the background. Wait 30 seconds and retry."
 	case strings.Contains(low, "access is denied") || strings.Contains(low, "administrator"):
-		return "Administrator privilege required. Relaunch JN-Rescue-AI as Administrator."
+		return "Administrator privilege required. Relaunch JN-AI as Administrator."
 	default:
 		return ""
 	}
@@ -795,7 +795,7 @@ func executeAllowlistedAction(action RemediationAction) ActionResult {
 	if action.RequiresAdmin && !isElevated() {
 		res.Success = false
 		res.Output = "Administrator privileges required."
-		res.ErrorHint = "Relaunch JN-Rescue-AI.exe and accept the UAC prompt (or run Run-As-Admin.bat)."
+		res.ErrorHint = "Relaunch JN-AI.exe and accept the UAC prompt."
 		return res
 	}
 
@@ -863,7 +863,7 @@ func executeAllowlistedAction(action RemediationAction) ActionResult {
 	case "block-smb-public":
 		ps := findPowerShell()
 		rc, out, errOut = runCmd(20*time.Second, ps, "-NoProfile", "-Command",
-			"New-NetFirewallRule -DisplayName 'JN-Rescue Block Inbound SMB Public' -Direction Inbound -Protocol TCP -LocalPort 445 -Profile Public -Action Block -ErrorAction SilentlyContinue; Write-Output 'Inbound SMB (445) blocked on Public profile.'")
+			"New-NetFirewallRule -DisplayName 'JN-AI Block Inbound SMB Public' -Direction Inbound -Protocol TCP -LocalPort 445 -Profile Public -Action Block -ErrorAction SilentlyContinue; Write-Output 'Inbound SMB (445) blocked on Public profile.'")
 		res.Success = rc == 0
 		res.Output = strings.TrimSpace(out + "\n" + errOut)
 	case "disable-smbv1":

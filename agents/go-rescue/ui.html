@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN Rescue AI v2.0 — Security, Cleanup, Network & AI Suite</title>
+  <title>JN AI — Security, Cleanup, Network & Portable AI Suite</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
   <style>
     :root {
       --bg: #080F1B;
@@ -30,10 +31,9 @@
       padding: 22px 16px; display: flex; flex-direction: column; gap: 18px; flex-shrink: 0;
     }
     .brand { display: flex; align-items: center; gap: 11px; }
-    .badge-jn {
-      width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid var(--cyan);
-      color: var(--cyan); display: flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 16px; background: var(--card);
+    .brand-logo {
+      width: 44px; height: 44px; border-radius: 11px; object-fit: cover;
+      border: 1px solid rgba(34,211,238,0.45); box-shadow: 0 0 14px rgba(34,211,238,0.18);
     }
     nav { display: flex; flex-direction: column; gap: 6px; }
     .nav-btn {
@@ -137,10 +137,10 @@
 <body>
   <aside>
     <div class="brand">
-      <div class="badge-jn">JN</div>
+      <img src="/logo.png" alt="JN AI Logo" class="brand-logo" />
       <div>
-        <div style="font-weight:800; font-size:15px;">JN RESCUE AI</div>
-        <div style="font-size:11px; color:var(--muted);">v2.0 Portable Suite</div>
+        <div style="font-weight:800; font-size:16px; letter-spacing:0.4px;">JN AI</div>
+        <div style="font-size:11px; color:var(--muted);">JN Cyber Labs · Portable</div>
       </div>
     </div>
     <nav>
@@ -161,8 +161,8 @@
   <main>
     <div class="header">
       <div>
-        <h1 id="pc-title">JN Rescue AI v2.0 — Standalone Diagnostic & Repair Suite</h1>
-        <p>100% Portable · Auto-Admin UAC · System Cleanup · Home Network Audit · Multimodal AI Assistant</p>
+        <h1 id="pc-title">JN AI — Standalone Security, Cleanup & AI Suite</h1>
+        <p>100% Portable · Auto-Admin UAC · System Cleanup · Home Network Audit · Offline Vision & Web AI</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn-primary" id="btn-scan">▶ Run Full System & Network Scan</button>
@@ -277,7 +277,7 @@
       <div class="card chat-shell">
         <div class="toolbar" style="margin-bottom:6px;">
           <div>
-            <h2 style="margin:0;">JN Rescue AI Assistant (Multimodal: Text, Images, PDFs & Logs)</h2>
+            <h2 style="margin:0;">JN AI Assistant (Offline Qwen3.5 + Vision + Web Search)</h2>
             <p style="font-size:12px; color:var(--muted);" id="llm-status">Auto mode: uses Gemini key if set → local LM Studio/Ollama/llama.cpp → Built-in Offline Analyst.</p>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -302,7 +302,7 @@
 
         <div class="chat-messages" id="chat-box">
           <div class="bubble ai">
-            <div class="bubble-meta">JN RESCUE AI</div>Hi Jean! I'm your portable AI assistant. Run a scan or attach a screenshot, Excel image, PDF, or error log (📎) and ask me anything — from malware triage to Windows fixes and Excel help!
+            <div class="bubble-meta">JN AI</div>Hi Jean! I'm JN AI running directly from your portable USB. Ask me anything — Windows fixes, malware triage, Excel formulas, coding, or attach a screenshot/PDF/log (📎)!
           </div>
         </div>
 
@@ -311,7 +311,7 @@
           <div style="display:flex; gap:8px; align-items:center;">
             <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
             <button class="btn-secondary" id="btn-attach" title="Attach screenshot, PDF, CSV or log file">📎 Attach Image / PDF</button>
-            <input id="chat-input" placeholder="Message JN Rescue AI (e.g. 'Interpret this error screenshot or PDF')..." style="flex:1;" />
+            <input id="chat-input" placeholder="Message JN AI (e.g. 'Help with Excel', 'Interpret this screenshot')..." style="flex:1;" />
             <button class="btn-primary" id="btn-send-chat">Send ↵</button>
           </div>
         </div>
@@ -450,7 +450,7 @@
 
     function renderReport(rep) {
       report = rep;
-      document.getElementById("pc-title").textContent = `JN Rescue AI v2.0 — ${rep.hostname}`;
+      document.getElementById("pc-title").textContent = `JN AI — ${rep.hostname}`;
       document.getElementById("side-admin").textContent = rep.is_admin ? "YES (Admin)" : "NO (Standard)";
       document.getElementById("side-admin").style.color = rep.is_admin ? "var(--green)" : "var(--amber)";
       document.getElementById("side-net").textContent = rep.internet_online ? "Online" : "Offline";
@@ -598,7 +598,7 @@
 
       const a = document.createElement("div");
       a.className = "bubble ai";
-      a.innerHTML = `<div class="bubble-meta">JN RESCUE AI</div>Thinking...`;
+      a.innerHTML = `<div class="bubble-meta">JN AI</div>Thinking...`;
       box.appendChild(a);
       box.scrollTop = box.scrollHeight;
 
@@ -616,7 +616,7 @@
       });
       const data = await res.json();
       const replyText = data.answer || data.error || "";
-      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN RESCUE AI")}</div>${esc(replyText)}`;
+      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN AI")}</div>${esc(replyText)}`;
       if (data.answer) {
         chatHistory.push({ role: "user", content: question || "Analyze attachment" });
         chatHistory.push({ role: "assistant", content: data.answer });

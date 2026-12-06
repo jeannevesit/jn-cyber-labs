@@ -340,7 +340,7 @@ func fetchFreeWebSnippets(query string) string {
 	if err != nil {
 		return ""
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; JN-Rescue-AI/2.0)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; JN-AI/2.0)")
 	resp, err := client.Do(req)
 	if err != nil {
 		return ""
@@ -377,7 +377,7 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 		webCtx = fetchFreeWebSnippets(req.Question)
 	}
 	systemMsg := fmt.Sprintf(
-		"Today's date is %s. You are JN Rescue AI, a smart general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running locally from Jean Neves's portable USB toolkit. Answer clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer or security.\n\nOptional PC Diagnostic Context:\n%s",
+		"Today's date is %s. You are JN AI, a smart general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running locally from Jean Neves's portable JN Cyber Labs toolkit. Answer clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer or security.\n\nOptional PC Diagnostic Context:\n%s",
 		today, sysCtx,
 	)
 	if webCtx != "" {
@@ -456,7 +456,7 @@ func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error)
 	for _, turn := range req.History {
 		fmt.Fprintf(&hist, "%s: %s\n", strings.ToUpper(turn.Role), turn.Content)
 	}
-	prompt := "You are JN Rescue AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant by Jean Neves. Reply clearly in the user's language.\n\nOptional PC Context:\n" + sysCtx + "\nConversation so far:\n" + hist.String() + "\nUSER: " + req.Question
+	prompt := "You are JN AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant by Jean Neves. Reply clearly in the user's language.\n\nOptional PC Context:\n" + sysCtx + "\nConversation so far:\n" + hist.String() + "\nUSER: " + req.Question
 
 	parts := []map[string]any{{"text": prompt}}
 	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
@@ -510,7 +510,7 @@ func offlineAssistantAnswer(req ChatRequest, rep *TriageReport) string {
 		return "Known Windows Error Analysis:\n" + hint
 	}
 	if rep == nil {
-		return "Portable USB LLM is not detected in LLM/models/. Make sure the LLM folder is next to JN-Rescue-AI, or enter a Gemini API key above."
+		return "Portable USB LLM is not detected in LLM/models/. Make sure the LLM folder is next to JN-AI, or enter a Gemini API key above."
 	}
 	return fmt.Sprintf("USB Portable LLM not loaded (status: %s). Host %s Health Score: %d/100 (%d finding(s)).",
 		info["status"], rep.Hostname, rep.HealthScore, len(rep.Findings))

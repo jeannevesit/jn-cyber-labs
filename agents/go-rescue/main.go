@@ -22,6 +22,9 @@ import (
 //go:embed ui.html
 var embeddedUI string
 
+//go:embed logo.png
+var embeddedLogo []byte
+
 var (
 	stateMu        sync.RWMutex
 	latestReport   *TriageReport
@@ -41,9 +44,9 @@ func saveReportToUSB(rep *TriageReport) {
 	reportsDir := filepath.Join(exeDir(), "Reports")
 	_ = os.MkdirAll(reportsDir, 0o755)
 	if jsonBytes, err := json.MarshalIndent(rep, "", "  "); err == nil {
-		_ = os.WriteFile(filepath.Join(reportsDir, fmt.Sprintf("JN-Rescue-%s.json", rep.Hostname)), jsonBytes, 0o600)
+		_ = os.WriteFile(filepath.Join(reportsDir, fmt.Sprintf("JN-AI-%s.json", rep.Hostname)), jsonBytes, 0o600)
 	}
-	_ = os.WriteFile(filepath.Join(reportsDir, fmt.Sprintf("JN-Rescue-%s.md", rep.Hostname)), []byte(buildMarkdownReport(rep)), 0o600)
+	_ = os.WriteFile(filepath.Join(reportsDir, fmt.Sprintf("JN-AI-%s.md", rep.Hostname)), []byte(buildMarkdownReport(rep)), 0o600)
 }
 
 func appendAuditLog(res ActionResult) {
@@ -60,7 +63,7 @@ func appendAuditLog(res ActionResult) {
 
 func buildMarkdownReport(rep *TriageReport) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# JN Rescue AI v2.0 — Security & Health Report (%s)\n\n", rep.Hostname)
+	fmt.Fprintf(&b, "# JN AI — Security & Health Report (%s)\n\n", rep.Hostname)
 	fmt.Fprintf(&b, "- **Health Score:** %d / 100\n- **OS / Arch:** %s / %s\n- **Administrator:** %v\n- **Scanned At:** %s\n- **Cleanup Recoverable:** %.1f MB\n- **Home Network:** %s (Gateway: %s, %d LAN devices)\n\n",
 		rep.HealthScore, rep.OS, rep.Arch, rep.IsAdmin, rep.ScannedAt, rep.Cleanup.TotalMB, rep.Network.LocalIP, rep.Network.Gateway, len(rep.Network.LanDevices))
 	b.WriteString("## Findings\n\n")
@@ -101,11 +104,11 @@ func main() {
 
 	// Automatically trigger standard Windows UAC prompt so Admin fixes work out of the box!
 	if runtime.GOOS == "windows" && !*noElevate && !*elevatedAttempt && !isElevated() {
-		fmt.Println("[JN Rescue AI] Requesting Windows Administrator privileges (UAC)...")
+		fmt.Println("[JN AI] Requesting Windows Administrator privileges (UAC)...")
 		if relaunchElevatedOnWindows(*port, *noBrowser) {
 			return
 		}
-		fmt.Println("[JN Rescue AI] Continuing in standard user mode.")
+		fmt.Println("[JN AI] Continuing in standard user mode.")
 	}
 
 	// Auto-start portable USB llama-server in the background (zero installation on target PC/Mac!)
@@ -124,6 +127,11 @@ func main() {
 	url := "http://" + addr
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/logo.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(embeddedLogo)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(embeddedUI))
@@ -181,7 +189,7 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="JN-Rescue-%s.md"`, rep.Hostname))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="JN-AI-%s.md"`, rep.Hostname))
 		_, _ = w.Write([]byte(buildMarkdownReport(rep)))
 	})
 
@@ -264,9 +272,9 @@ func main() {
 	}
 
 	fmt.Printf("============================================================\n")
-	fmt.Printf("  JN RESCUE AI v2.0 — Portable Security, Cleanup & AI Suite\n")
+	fmt.Printf("  JN AI — Portable Security, Cleanup & AI Suite\n")
 	fmt.Printf("  Console URL: %s  (Admin: %v)\n", url, isElevated())
-	fmt.Printf("  Close this window when finished.\n")
+	fmt.Printf("  Close this window before ejecting your USB drive.\n")
 	fmt.Printf("============================================================\n")
 
 	if !*noBrowser {
