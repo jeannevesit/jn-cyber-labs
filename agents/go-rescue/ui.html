@@ -3,107 +3,135 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN Rescue AI — Portable Windows Security & IT Assistant</title>
+  <title>JN Rescue AI v2.0 — Security, Cleanup, Network & AI Suite</title>
   <style>
     :root {
       --bg: #080F1B;
+      --sidebar: #060B15;
       --card: #131E2E;
-      --card2: #0B1422;
+      --card2: #0C1524;
       --border: #1E324B;
       --cyan: #22D3EE;
       --cyan-dim: rgba(34, 211, 238, 0.14);
       --text: #F1F5F9;
       --muted: #94A3B8;
       --red: #F87171;
+      --orange: #FB923C;
       --amber: #FBBF24;
       --green: #34D399;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
+      background: var(--bg); color: var(--text); min-height: 100vh; display: flex;
     }
     aside {
-      width: 240px;
-      background: #060B15;
-      border-right: 1px solid var(--border);
-      padding: 22px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      flex-shrink: 0;
+      width: 248px; background: var(--sidebar); border-right: 1px solid var(--border);
+      padding: 22px 16px; display: flex; flex-direction: column; gap: 18px; flex-shrink: 0;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 11px; }
     .badge-jn {
-      width: 38px; height: 38px; border-radius: 9px;
-      border: 1.5px solid var(--cyan); color: var(--cyan);
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 800; font-size: 15px; background: var(--card);
+      width: 40px; height: 40px; border-radius: 10px; border: 1.5px solid var(--cyan);
+      color: var(--cyan); display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 16px; background: var(--card);
     }
     nav { display: flex; flex-direction: column; gap: 6px; }
     .nav-btn {
       background: transparent; border: 1px solid transparent; color: var(--muted);
-      text-align: left; padding: 10px 12px; border-radius: 8px;
-      cursor: pointer; font-size: 14px; font-weight: 500;
+      text-align: left; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+      font-size: 13.5px; font-weight: 500; display: flex; justify-content: space-between; align-items: center;
     }
     .nav-btn:hover { background: var(--card); color: var(--text); }
     .nav-btn.active { background: var(--cyan-dim); border-color: rgba(34,211,238,0.4); color: var(--cyan); font-weight: 600; }
-    main { flex: 1; padding: 26px 32px; max-width: 1200px; width: 100%; }
-    .header { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+    .nav-pill { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(148,163,184,0.16); color: var(--muted); }
+    .nav-btn.active .nav-pill { background: rgba(34,211,238,0.25); color: var(--cyan); }
+
+    main { flex: 1; padding: 24px 30px; max-width: 1360px; width: 100%; overflow-x: hidden; }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
     .header h1 { font-size: 22px; }
-    .header p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .header p { color: var(--muted); font-size: 13px; margin-top: 3px; }
     .btn-primary {
       background: var(--cyan); color: #06101D; border: none; padding: 9px 15px;
       border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer;
     }
     .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-secondary {
       background: var(--card); color: var(--text); border: 1px solid var(--border);
-      padding: 8px 13px; border-radius: 8px; font-weight: 600; font-size: 12.5px; cursor: pointer;
-      text-decoration: none; display: inline-block;
+      padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 12.5px;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
     }
-    .btn-secondary:hover { border-color: var(--cyan); color: var(--cyan); }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
-    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
-    .kpi-l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-    .kpi-v { font-size: 24px; font-weight: 700; color: var(--cyan); margin-top: 4px; }
+    .btn-secondary:hover, .btn-secondary.active { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-dim); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 11px; padding: 14px 16px; }
+    .kpi-l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-v { font-size: 24px; font-weight: 800; color: var(--cyan); margin-top: 5px; }
+
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-    .card h2 { font-size: 15px; margin-bottom: 10px; }
-    .finding { border-left: 3px solid var(--amber); background: rgba(251,191,36,0.06); border-radius: 8px; padding: 12px 14px; margin-top: 10px; }
-    .finding.critical { border-left-color: var(--red); background: rgba(248,113,113,0.08); }
-    .finding.high { border-left-color: #FB923C; }
-    .sev { font-weight: 800; font-size: 11px; padding: 2px 7px; border-radius: 999px; margin-right: 6px; text-transform: uppercase; }
+    .card h2 { font-size: 15.5px; margin-bottom: 10px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+
+    /* Severity badges & finding cards */
+    .sev { font-weight: 800; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.4px; display: inline-block; }
     .sev-critical { background: rgba(248,113,113,0.2); color: var(--red); }
-    .sev-high { background: rgba(251,146,60,0.2); color: #FB923C; }
+    .sev-high { background: rgba(251,146,60,0.2); color: var(--orange); }
     .sev-medium { background: rgba(251,191,36,0.2); color: var(--amber); }
     .sev-low { background: var(--cyan-dim); color: var(--cyan); }
+    .sev-ok { background: rgba(52,211,153,0.18); color: var(--green); }
+
+    .finding-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+    .finding-card {
+      background: var(--card2); border: 1px solid var(--border); border-left: 4px solid var(--cyan);
+      border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .finding-card.critical { border-left-color: var(--red); }
+    .finding-card.high { border-left-color: var(--orange); }
+    .finding-card.medium { border-left-color: var(--amber); }
+    .finding-title { font-weight: 700; font-size: 14px; line-height: 1.35; }
+    .finding-desc { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    .finding-fix { font-size: 12px; color: var(--text); background: rgba(34,211,238,0.06); padding: 7px 10px; border-radius: 6px; }
+
+    /* Split 2-Column Remediation Layout */
+    .split-layout { display: grid; grid-template-columns: 1.35fr 0.95fr; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .split-layout { grid-template-columns: 1fr; } }
+    .sticky-panel { position: sticky; top: 18px; }
+    .cat-header { font-size: 12px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--cyan); font-weight: 700; margin: 14px 0 8px; }
     .rem-row {
       display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-      padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; margin-top: 8px; background: var(--card2);
+      padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 8px; background: var(--card2);
     }
+    .rem-row.done { border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.06); }
+    .rem-row.fail { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.06); }
+
+    .prog-bar { width: 100%; height: 9px; background: #060B15; border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--green)); width: 0%; transition: width 0.25s ease; }
+    .feed-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; margin-top: 10px; }
+    .feed-item { background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; }
+    .hint-box { margin-top: 6px; padding: 7px 9px; border-radius: 6px; background: rgba(251,191,36,0.1); color: var(--amber); font-size: 12px; line-height: 1.4; }
+    .log-mini { margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
+
+    /* Tables */
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
     code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12px; color: var(--cyan); }
-    .log-box {
-      background: #040811; border: 1px solid var(--border); border-radius: 9px;
-      padding: 12px 14px; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
-      color: var(--green); white-space: pre-wrap; max-height: 260px; overflow-y: auto; margin-top: 10px;
-    }
-    .chat-box { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; margin: 12px 0; }
-    .msg { padding: 11px 14px; border-radius: 10px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
-    .msg.user { background: var(--cyan-dim); border: 1px solid rgba(34,211,238,0.3); align-self: flex-end; max-width: 85%; }
-    .msg.ai { background: var(--card2); border: 1px solid var(--border); align-self: flex-start; max-width: 92%; }
-    .input-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* ChatGPT-style AI Assistant */
+    .chat-shell { display: flex; flex-direction: column; height: 68vh; min-height: 460px; }
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 10px 4px; }
+    .bubble { padding: 13px 16px; border-radius: 14px; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; max-width: 86%; }
+    .bubble.user { background: var(--cyan-dim); border: 1px solid rgba(34,211,238,0.35); align-self: flex-end; }
+    .bubble.ai { background: var(--card2); border: 1px solid var(--border); align-self: flex-start; }
+    .bubble-meta { font-size: 11px; color: var(--cyan); font-weight: 700; margin-bottom: 5px; }
+    .composer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .attach-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 999px; background: var(--cyan-dim); color: var(--cyan); font-size: 12px; width: fit-content; }
     input, select {
       background: #060B15; color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 9px 12px; font-size: 13px;
     }
+    .status-banner { font-size: 13px; color: var(--cyan); margin-bottom: 14px; padding: 9px 13px; border-radius: 8px; background: rgba(34,211,238,0.08); border: 1px solid rgba(34,211,238,0.22); }
     .hidden { display: none; }
-    .status-line { font-size: 13px; color: var(--cyan); margin-bottom: 12px; }
   </style>
 </head>
 <body>
@@ -111,78 +139,132 @@
     <div class="brand">
       <div class="badge-jn">JN</div>
       <div>
-        <div style="font-weight:700; font-size:15px;">JN RESCUE AI</div>
-        <div style="font-size:11px; color:var(--muted);">Portable USB Toolkit</div>
+        <div style="font-weight:800; font-size:15px;">JN RESCUE AI</div>
+        <div style="font-size:11px; color:var(--muted);">v2.0 Portable Suite</div>
       </div>
     </div>
     <nav>
-      <button class="nav-btn active" data-tab="triage">1. Triage & Findings</button>
-      <button class="nav-btn" data-tab="remediate">2. Fix & Patch</button>
-      <button class="nav-btn" data-tab="startup">3. Startup & Processes</button>
-      <button class="nav-btn" data-tab="assistant">4. AI Assistant</button>
+      <button class="nav-btn active" data-tab="triage"><span>1. Triage & Overview</span><span class="nav-pill" id="pill-findings">0</span></button>
+      <button class="nav-btn" data-tab="remediate"><span>2. Fix, Patch & Clean</span><span class="nav-pill" id="pill-rems">0</span></button>
+      <button class="nav-btn" data-tab="network"><span>3. Home Network</span><span class="nav-pill" id="pill-net">0</span></button>
+      <button class="nav-btn" data-tab="startup"><span>4. Startup & Procs</span><span class="nav-pill" id="pill-startup">0</span></button>
+      <button class="nav-btn" data-tab="assistant"><span>5. AI Assistant</span><span class="nav-pill">GPT</span></button>
     </nav>
-    <div style="margin-top:auto; font-size:11.5px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px;">
+    <div style="margin-top:auto; font-size:11.5px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px; line-height:1.55;">
       <strong>JN Cyber Labs</strong><br/>
-      100% Standalone Windows USB Edition<br/>
-      Reports saved to <code>Reports\</code>
+      Admin Mode: <span id="side-admin" style="color:var(--cyan);">checking...</span><br/>
+      Internet: <span id="side-net" style="color:var(--green);">checking...</span><br/>
+      Reports: <code>Reports\</code>
     </div>
   </aside>
 
   <main>
     <div class="header">
       <div>
-        <h1 id="pc-title">JN Rescue AI — Standalone Windows Diagnostics</h1>
-        <p id="pc-sub">Disconnected USB mode · No Mac or Python required · Reports auto-saved to your USB drive</p>
+        <h1 id="pc-title">JN Rescue AI v2.0 — Standalone Diagnostic & Repair Suite</h1>
+        <p>100% Portable · Auto-Admin UAC · System Cleanup · Home Network Audit · Multimodal AI Assistant</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button class="btn-primary" id="btn-scan">▶ Run Full Windows Scan</button>
+        <button class="btn-primary" id="btn-scan">▶ Run Full System & Network Scan</button>
         <a class="btn-secondary" href="/api/report.md">⬇ Export Report (.md)</a>
       </div>
     </div>
 
-    <div class="status-line" id="status-line">Click "Run Full Windows Scan" to inspect Defender, Firewall, Startup items, Ports, Processes & Software Updates.</div>
+    <div class="status-banner" id="status-line">Click "Run Full System & Network Scan" to inspect Security, Cleanup Junk, Home Network Exposure, Startup Programs & Software Updates.</div>
 
     <div class="kpi-grid">
-      <div class="kpi"><div class="kpi-l">Host / Privilege</div><div class="kpi-v" id="k-host" style="font-size:16px;">—</div></div>
-      <div class="kpi"><div class="kpi-l">Security Findings</div><div class="kpi-v" id="k-findings" style="color:var(--amber);">0</div></div>
+      <div class="kpi"><div class="kpi-l">Health Score</div><div class="kpi-v" id="k-score">—</div></div>
+      <div class="kpi"><div class="kpi-l">Critical / High</div><div class="kpi-v" id="k-crithigh" style="color:var(--red);">0</div></div>
+      <div class="kpi"><div class="kpi-l">Junk Recoverable</div><div class="kpi-v" id="k-junk" style="color:var(--amber);">0 MB</div></div>
       <div class="kpi"><div class="kpi-l">Outdated Apps</div><div class="kpi-v" id="k-apps">0</div></div>
-      <div class="kpi"><div class="kpi-l">Startup Items</div><div class="kpi-v" id="k-startup" style="color:var(--green);">0</div></div>
+      <div class="kpi"><div class="kpi-l">Home LAN Devices</div><div class="kpi-v" id="k-lan" style="color:var(--green);">0</div></div>
     </div>
 
     <!-- TAB 1: TRIAGE -->
     <section id="tab-triage">
       <div class="card">
-        <h2>Detected Security & System Health Findings</h2>
-        <div id="findings-list"><p style="color:var(--muted); font-size:13px;">No scan run yet.</p></div>
-      </div>
-    </section>
-
-    <!-- TAB 2: REMEDIATE -->
-    <section id="tab-remediate" class="hidden">
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-          <div>
-            <h2 style="margin:0;">One-Click Approved Remediations (Safe Allowlist)</h2>
-            <p style="font-size:12px; color:var(--muted); margin-top:3px;">Uses official built-in Microsoft Defender, winget, Firewall, and SFC tools. Every action is logged to <code>Reports\audit-log.jsonl</code>.</p>
+        <div class="toolbar">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="sev-filters">
+            <button class="btn-secondary active" data-sev="ALL">All</button>
+            <button class="btn-secondary" data-sev="critical">Critical</button>
+            <button class="btn-secondary" data-sev="high">High</button>
+            <button class="btn-secondary" data-sev="medium">Medium</button>
+            <button class="btn-secondary" data-sev="low">Low</button>
           </div>
-          <button class="btn-primary" id="btn-update-all">Update All Safe Apps (winget)</button>
+          <input id="finding-search" placeholder="Filter findings (e.g. Firewall, SMB, Wireshark)..." style="min-width:260px;" />
         </div>
-        <div id="remediations-list"><p style="color:var(--muted); font-size:13px;">Run a scan first to populate remediation actions.</p></div>
-        <div id="action-output" class="log-box hidden"></div>
+        <div id="findings-list" class="finding-grid">
+          <p style="color:var(--muted); font-size:13px;">Run a scan to view prioritized security & health cards.</p>
+        </div>
       </div>
     </section>
 
-    <!-- TAB 3: STARTUP & PROCESSES -->
+    <!-- TAB 2: FIX, PATCH & CLEANUP (SPLIT LIVE PROGRESS) -->
+    <section id="tab-remediate" class="hidden">
+      <div class="split-layout">
+        <div class="card">
+          <div class="toolbar">
+            <div>
+              <h2 style="margin:0;">Fix, Patch & Cleanup Actions</h2>
+              <p style="font-size:12px; color:var(--muted); margin-top:2px;">Safe allowlisted Windows/macOS repairs & CCleaner-style temp sweep.</p>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-secondary" id="btn-clean-all">🧹 Run All Cleanups</button>
+              <button class="btn-primary" id="btn-update-all">📦 Update All Safe Apps</button>
+            </div>
+          </div>
+          <div id="remediations-list"><p style="color:var(--muted); font-size:13px;">Run a scan first.</p></div>
+        </div>
+
+        <div class="card sticky-panel">
+          <div class="toolbar" style="margin-bottom:4px;">
+            <h2 style="margin:0;">Live Remediation Progress</h2>
+            <span class="sev sev-ok" id="prog-counter">0 / 0 Done</span>
+          </div>
+          <div class="prog-bar"><div class="prog-fill" id="prog-fill"></div></div>
+          <p style="font-size:12px; color:var(--muted);" id="prog-subtitle">Run any fix on the left to watch live status, automatic error explanations, and 1-click AI research.</p>
+          <div class="feed-list" id="progress-feed"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: HOME NETWORK AUDIT -->
+    <section id="tab-network" class="hidden">
+      <div class="card">
+        <h2>Home Network Posture & Attack Surface</h2>
+        <div class="kpi-grid" style="margin-top:10px; margin-bottom:12px;">
+          <div class="kpi"><div class="kpi-l">Local IP</div><div class="kpi-v" id="net-ip" style="font-size:17px;">—</div></div>
+          <div class="kpi"><div class="kpi-l">Home Router / Gateway</div><div class="kpi-v" id="net-gw" style="font-size:17px;">—</div></div>
+          <div class="kpi"><div class="kpi-l">Network Profile</div><div class="kpi-v" id="net-prof" style="font-size:17px;">—</div></div>
+        </div>
+        <div id="net-gateway-alerts"></div>
+        <h2 style="margin-top:14px;">Open Ports & Exposure Vectors on This Machine</h2>
+        <table>
+          <thead><tr><th>Bind</th><th>Port</th><th>Service</th><th>Risk</th><th>Defensive Remediation</th></tr></thead>
+          <tbody id="net-ports-tbody"><tr><td colspan="5" style="color:var(--muted);">Run scan to audit open ports.</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Discovered Devices on Your Home LAN (Passive ARP Table)</h2>
+        <table>
+          <thead><tr><th>IP Address</th><th>MAC Address</th><th>Type</th></tr></thead>
+          <tbody id="net-arp-tbody"><tr><td colspan="3" style="color:var(--muted);">Run scan to list LAN neighbors.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: STARTUP & PROCESSES -->
     <section id="tab-startup" class="hidden">
       <div class="card">
-        <h2>Windows Startup Programs (Persistence & Bloatware Triage)</h2>
+        <h2>Windows Startup Programs (Persistence & Bloatware)</h2>
         <table>
           <thead><tr><th>Name</th><th>Location</th><th>Command</th></tr></thead>
           <tbody id="startup-tbody"></tbody>
         </table>
       </div>
       <div class="card">
-        <h2>Top Running Processes (by Memory)</h2>
+        <h2>Top Memory-Consuming Processes</h2>
         <table>
           <thead><tr><th>Process</th><th>PID</th><th>RAM (MB)</th><th>CPU (s)</th></tr></thead>
           <tbody id="proc-tbody"></tbody>
@@ -190,33 +272,45 @@
       </div>
     </section>
 
-    <!-- TAB 4: AI ASSISTANT -->
+    <!-- TAB 5: CHATGPT-STYLE MULTIMODAL AI ASSISTANT -->
     <section id="tab-assistant" class="hidden">
-      <div class="card">
-        <h2>Portable AI Assistant (Offline + Local LLM + Optional Gemini)</h2>
-        <p style="font-size:12.5px; color:var(--muted); margin-bottom:10px;" id="llm-status">
-          Mode: Built-in Offline Analyst (auto-detects local llama.cpp / Ollama / LM Studio, or enter a session-only Gemini key below).
-        </p>
-        <div class="input-row" style="margin-bottom:10px;">
-          <select id="ai-mode">
-            <option value="auto">Auto (Gemini key → Local LLM → Built-in Offline)</option>
-            <option value="offline">Built-in Offline Analyst Only</option>
-            <option value="local_llm">Local Offline LLM (llama.cpp / Ollama / LM Studio)</option>
-            <option value="gemini">Google Gemini 2.5 Flash (Cloud)</option>
-          </select>
-          <input type="password" id="gemini-key" placeholder="Optional Gemini API Key (session memory only, never saved)" style="flex:1; min-width:240px;" />
+      <div class="card chat-shell">
+        <div class="toolbar" style="margin-bottom:6px;">
+          <div>
+            <h2 style="margin:0;">JN Rescue AI Assistant (Multimodal: Text, Images, PDFs & Logs)</h2>
+            <p style="font-size:12px; color:var(--muted);" id="llm-status">Auto mode: uses Gemini key if set → local LM Studio/Ollama/llama.cpp → Built-in Offline Analyst.</p>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <select id="ai-mode">
+              <option value="auto">Auto (Best Available)</option>
+              <option value="gemini">Gemini 2.5 Flash (Images + PDFs)</option>
+              <option value="local_llm">Local Offline LLM (LM Studio / Ollama)</option>
+              <option value="offline">Built-in Offline Analyst</option>
+            </select>
+            <input type="password" id="gemini-key" placeholder="Optional Gemini API Key (memory only)" style="min-width:220px;" />
+          </div>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-          <button class="btn-secondary quick-q" data-q="This PC might have a virus or feels slow. What should I check and fix first?">Malware / Slow PC Triage</button>
-          <button class="btn-secondary quick-q" data-q="Summarize all findings and tell me my top 3 priorities.">Summarize Findings</button>
-          <button class="btn-secondary quick-q" data-q="How do I fix a VLOOKUP / XLOOKUP #N/A error in Excel?">Excel Help Example</button>
+
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <button class="btn-secondary quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">🦠 Virus / Slow PC Triage</button>
+          <button class="btn-secondary quick-q" data-q="Explain the open ports and network risks found on my home network and how to secure them.">🌐 Home Network Risks</button>
+          <button class="btn-secondary quick-q" data-q="Help me solve an Excel formula or data cleanup problem.">📊 Excel Help</button>
         </div>
-        <div class="chat-box" id="chat-box">
-          <div class="msg ai">Hello! I'm JN Rescue AI running directly from your portable USB. Run a Windows scan and ask me to triage security findings, suspicious startup items, or IT/Excel questions!</div>
+
+        <div class="chat-messages" id="chat-box">
+          <div class="bubble ai">
+            <div class="bubble-meta">JN RESCUE AI</div>Hi Jean! I'm your portable AI assistant. Run a scan or attach a screenshot, Excel image, PDF, or error log (📎) and ask me anything — from malware triage to Windows fixes and Excel help!
+          </div>
         </div>
-        <div class="input-row">
-          <input id="chat-input" placeholder="Ask about this PC's findings, viruses, Windows fixes, or Excel..." style="flex:1;" />
-          <button class="btn-primary" id="btn-send-chat">Send</button>
+
+        <div class="composer">
+          <div id="attach-preview" class="hidden"></div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
+            <button class="btn-secondary" id="btn-attach" title="Attach screenshot, PDF, CSV or log file">📎 Attach Image / PDF</button>
+            <input id="chat-input" placeholder="Message JN Rescue AI (e.g. 'Interpret this error screenshot or PDF')..." style="flex:1;" />
+            <button class="btn-primary" id="btn-send-chat">Send ↵</button>
+          </div>
         </div>
       </div>
     </section>
@@ -224,6 +318,9 @@
 
   <script>
     let report = null;
+    let sevFilter = "ALL";
+    let pendingAttachment = null;
+    const actionStates = {}; // actionId -> { status: "running"|"done"|"fail", result }
 
     function esc(v) {
       return String(v ?? "")
@@ -231,111 +328,273 @@
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
 
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const tab = btn.dataset.tab;
-        ["triage", "remediate", "startup", "assistant"].forEach((t) => {
-          document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+    function switchTab(tab) {
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+      ["triage", "remediate", "network", "startup", "assistant"].forEach((t) => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      });
+    }
+    document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+    function renderFindings() {
+      if (!report) return;
+      const q = (document.getElementById("finding-search").value || "").toLowerCase();
+      const filtered = report.findings.filter((f) => {
+        if (sevFilter !== "ALL" && f.severity !== sevFilter) return false;
+        if (q && !(`${f.title} ${f.category} ${f.description}`).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const el = document.getElementById("findings-list");
+      if (!filtered.length) {
+        el.innerHTML = `<p style="color:var(--green); font-size:13px;">✓ No findings match this filter.</p>`;
+        return;
+      }
+      el.innerHTML = filtered.map((f) => `
+        <div class="finding-card ${esc(f.severity)}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span>
+            <span style="font-size:11px; color:var(--muted);">${esc(f.category)}</span>
+          </div>
+          <div class="finding-title">${esc(f.title)}</div>
+          <div class="finding-desc">${esc(f.description)}</div>
+          <div class="finding-fix"><strong>Fix:</strong> ${esc(f.recommendation)}</div>
+          ${f.fix_action_id ? `<button class="btn-secondary jump-fix-btn" data-id="${esc(f.fix_action_id)}" style="width:fit-content; margin-top:2px;">Go to Fix →</button>` : ""}
+        </div>
+      `).join("");
+      el.querySelectorAll(".jump-fix-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          switchTab("remediate");
+          const row = document.getElementById("rem-row-" + btn.dataset.id);
+          if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
         });
       });
-    });
+    }
+
+    function renderRemediations() {
+      if (!report) return;
+      const groups = { "Cleanup": [], "Antivirus & OS": [], "Network": [], "Software Patch": [] };
+      report.remediations.forEach((r) => {
+        if (!groups[r.category]) groups[r.category] = [];
+        groups[r.category].push(r);
+      });
+
+      const icons = { "Cleanup": "🧹", "Antivirus & OS": "🛡", "Network": "🌐", "Software Patch": "📦" };
+      let html = "";
+      for (const [cat, items] of Object.entries(groups)) {
+        if (!items.length) continue;
+        html += `<div class="cat-header">${icons[cat] || "•"} ${esc(cat)} (${items.length})</div>`;
+        html += items.map((r) => {
+          const st = actionStates[r.id]?.status || "";
+          const rowCls = st === "done" ? "done" : (st === "fail" ? "fail" : "");
+          const btnLabel = st === "running" ? "Running..." : (st === "done" ? "✓ Done" : "Run Fix");
+          return `
+            <div class="rem-row ${rowCls}" id="rem-row-${esc(r.id)}">
+              <div style="flex:1; min-width:200px;">
+                <div style="font-weight:700; font-size:13px;">${esc(r.title)} ${r.requires_admin ? '<span class="sev sev-medium">ADMIN</span>' : ''}</div>
+                <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">${esc(r.description)}</div>
+              </div>
+              <button class="btn-primary run-rem-btn" data-id="${esc(r.id)}" data-title="${esc(r.title)}" ${st === "running" ? "disabled" : ""}>${btnLabel}</button>
+            </div>
+          `;
+        }).join("");
+      }
+      const listEl = document.getElementById("remediations-list");
+      listEl.innerHTML = html;
+      listEl.querySelectorAll(".run-rem-btn").forEach((btn) => {
+        btn.addEventListener("click", () => runRemediation(btn.dataset.id, btn.dataset.title));
+      });
+      renderProgressSidebar();
+    }
+
+    function renderProgressSidebar() {
+      const entries = Object.values(actionStates);
+      const total = entries.length;
+      const done = entries.filter((e) => e.status === "done").length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("prog-counter").textContent = `${done} / ${total} Fixed`;
+      document.getElementById("prog-fill").style.width = `${pct}%`;
+
+      const feed = document.getElementById("progress-feed");
+      feed.innerHTML = entries.slice().reverse().map((e) => {
+        const badge = e.status === "running"
+          ? `<span class="sev sev-low">RUNNING</span>`
+          : (e.status === "done" ? `<span class="sev sev-ok">FIXED</span>` : `<span class="sev sev-critical">NEEDS ATTENTION</span>`);
+        const hint = e.result?.error_hint ? `<div class="hint-box">💡 ${esc(e.result.error_hint)}</div>` : "";
+        const researchBtn = e.status === "fail"
+          ? `<button class="btn-secondary research-ai-btn" data-title="${esc(e.title)}" data-out="${esc(e.result?.output || "")}" style="margin-top:6px;">🔍 Research Fix with AI</button>`
+          : "";
+        return `
+          <div class="feed-item">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong>${esc(e.title)}</strong>${badge}
+            </div>
+            ${hint}
+            ${e.result?.output ? `<div class="log-mini">${esc(e.result.output)}</div>` : ""}
+            ${researchBtn}
+          </div>
+        `;
+      }).join("");
+
+      feed.querySelectorAll(".research-ai-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          switchTab("assistant");
+          const q = `My fix "${btn.dataset.title}" failed with this error:\n${btn.dataset.out}\n\nExplain why this failed and give me exact step-by-step instructions to fix it.`;
+          sendChat(q);
+        });
+      });
+    }
 
     function renderReport(rep) {
       report = rep;
-      document.getElementById("pc-title").textContent = `JN Rescue AI — ${rep.hostname}`;
-      document.getElementById("k-host").textContent = `${rep.hostname} (${rep.is_admin ? "ADMIN" : "USER"})`;
-      document.getElementById("k-findings").textContent = rep.findings.length;
+      document.getElementById("pc-title").textContent = `JN Rescue AI v2.0 — ${rep.hostname}`;
+      document.getElementById("side-admin").textContent = rep.is_admin ? "YES (Admin)" : "NO (Standard)";
+      document.getElementById("side-admin").style.color = rep.is_admin ? "var(--green)" : "var(--amber)";
+      document.getElementById("side-net").textContent = rep.internet_online ? "Online" : "Offline";
+      document.getElementById("side-net").style.color = rep.internet_online ? "var(--green)" : "var(--amber)";
+
+      const critHigh = rep.findings.filter((f) => f.severity === "critical" || f.severity === "high").length;
+      const scoreEl = document.getElementById("k-score");
+      scoreEl.textContent = `${rep.health_score} / 100`;
+      scoreEl.style.color = rep.health_score >= 80 ? "var(--green)" : (rep.health_score >= 50 ? "var(--amber)" : "var(--red)");
+      document.getElementById("k-crithigh").textContent = critHigh;
+      document.getElementById("k-junk").textContent = `${rep.cleanup.total_mb} MB`;
       document.getElementById("k-apps").textContent = rep.outdated_apps.length;
-      document.getElementById("k-startup").textContent = rep.startup_items.length;
+      document.getElementById("k-lan").textContent = rep.network.lan_devices.length;
+
+      document.getElementById("pill-findings").textContent = rep.findings.length;
+      document.getElementById("pill-rems").textContent = rep.remediations.length;
+      document.getElementById("pill-net").textContent = rep.network.listening_risk.length;
+      document.getElementById("pill-startup").textContent = rep.startup_items.length;
 
       if (rep.local_llm_detected) {
-        document.getElementById("llm-status").textContent = `Detected local offline LLM: ${rep.local_llm_detected}!`;
+        document.getElementById("llm-status").textContent = `Local Offline LLM Connected: ${rep.local_llm_detected}`;
       }
 
-      const fEl = document.getElementById("findings-list");
-      fEl.innerHTML = rep.findings.length ? rep.findings.map((f) => `
-        <div class="finding ${esc(f.severity)}">
-          <div><span class="sev sev-${esc(f.severity)}">${esc(f.severity)}</span><strong>${esc(f.title)}</strong> <span style="color:var(--muted); font-size:12px;">(${esc(f.category)})</span></div>
-          <p style="font-size:13px; margin-top:6px; line-height:1.45;">${esc(f.description)}<br/><strong>Fix:</strong> ${esc(f.recommendation)}</p>
-        </div>
-      `).join("") : `<p style="color:var(--green); font-size:13px;">✓ No issues detected on this PC.</p>`;
+      // Network tab
+      document.getElementById("net-ip").textContent = rep.network.local_ip || "—";
+      document.getElementById("net-gw").textContent = rep.network.gateway || "—";
+      document.getElementById("net-prof").textContent = rep.network.network_type || "—";
+      document.getElementById("net-gateway-alerts").innerHTML = (rep.network.gateway_alerts || []).map((a) =>
+        `<div class="hint-box" style="margin-bottom:8px;">⚠️ ${esc(a)}</div>`
+      ).join("");
+      document.getElementById("net-ports-tbody").innerHTML = rep.network.listening_risk.length
+        ? rep.network.listening_risk.map((p) =>
+            `<tr><td><code>${esc(p.address)}</code></td><td><strong>${esc(p.port)}</strong></td><td>${esc(p.service)}</td><td><span class="sev sev-${esc(p.risk)}">${esc(p.risk)}</span></td><td>${esc(p.advice)}</td></tr>`
+          ).join("")
+        : `<tr><td colspan="5" style="color:var(--green);">✓ No high-risk services exposed on all interfaces.</td></tr>`;
+      document.getElementById("net-arp-tbody").innerHTML = rep.network.lan_devices.length
+        ? rep.network.lan_devices.map((d) =>
+            `<tr><td><code>${esc(d.ip)}</code></td><td><code>${esc(d.mac)}</code></td><td>${esc(d.type)}</td></tr>`
+          ).join("")
+        : `<tr><td colspan="3" style="color:var(--muted);">No dynamic ARP neighbors cached yet.</td></tr>`;
 
-      const rEl = document.getElementById("remediations-list");
-      rEl.innerHTML = rep.remediations.map((r) => `
-        <div class="rem-row">
-          <div>
-            <div style="font-weight:700; font-size:13.5px;">${esc(r.title)} ${r.requires_admin ? '<span class="sev sev-medium">ADMIN</span>' : ''}</div>
-            <div style="font-size:12px; color:var(--muted); margin-top:2px;">${esc(r.description)}</div>
-          </div>
-          <button class="btn-primary run-rem-btn" data-id="${esc(r.id)}" data-title="${esc(r.title)}">Run Fix</button>
-        </div>
-      `).join("");
-
-      rEl.querySelectorAll(".run-rem-btn").forEach((btn) => {
-        btn.addEventListener("click", () => runRemediation(btn.dataset.id, btn.dataset.title));
-      });
-
+      // Startup & Procs
       document.getElementById("startup-tbody").innerHTML = rep.startup_items.map((s) =>
         `<tr><td><strong>${esc(s.name)}</strong></td><td><code>${esc(s.location)}</code></td><td><code>${esc(s.command)}</code></td></tr>`
       ).join("") || `<tr><td colspan="3" style="color:var(--muted);">No startup entries found.</td></tr>`;
-
       document.getElementById("proc-tbody").innerHTML = rep.top_processes.map((p) =>
         `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.pid)}</td><td>${esc(p.mem_mb)} MB</td><td>${esc(p.cpu_sec)}</td></tr>`
       ).join("") || `<tr><td colspan="4" style="color:var(--muted);">No process data.</td></tr>`;
+
+      renderFindings();
+      renderRemediations();
     }
 
     async function runRemediation(actionId, title, skipConfirm = false) {
-      if (!skipConfirm && !confirm(`Approve and execute '${title}' on this Windows PC?`)) return;
-      const status = document.getElementById("status-line");
-      const outBox = document.getElementById("action-output");
-      status.textContent = `Running: ${title}... (this may take 10-60 seconds)`;
-      outBox.classList.remove("hidden");
-      outBox.textContent = `Executing ${title}...`;
+      if (!skipConfirm && !confirm(`Approve and run '${title}' on this machine?`)) return;
+      actionStates[actionId] = { title, status: "running", result: null };
+      renderRemediations();
+      document.getElementById("status-line").textContent = `Running: ${title}...`;
       const res = await fetch("/api/remediate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action_id: actionId }),
       });
       const data = await res.json();
-      status.textContent = data.success ? `✓ Completed: ${title}` : `⚠ ${title} returned a warning/error`;
-      outBox.textContent = `[${data.success ? "SUCCESS" : "ERROR"}] ${data.title}\n\n${data.output || data.error || ""}`;
+      actionStates[actionId] = { title, status: data.success ? "done" : "fail", result: data };
+      renderRemediations();
+      document.getElementById("status-line").textContent = data.success
+        ? `✓ Fixed: ${title}`
+        : `⚠ ${title} failed — see Live Progress panel on the right (click 'Research Fix with AI' for help).`;
       return data;
     }
 
     document.getElementById("btn-scan").addEventListener("click", async () => {
-      const status = document.getElementById("status-line");
-      status.textContent = "Scanning Windows Defender, Firewall, SMBv1, Startup entries, Ports, Processes & winget apps...";
+      document.getElementById("status-line").textContent = "Scanning OS security, temp junk, home network, startup items & software updates...";
       const res = await fetch("/api/scan", { method: "POST" });
-      if (!res.ok) { status.textContent = "Scan failed."; return; }
+      if (!res.ok) { document.getElementById("status-line").textContent = "Scan failed."; return; }
       const rep = await res.json();
       renderReport(rep);
-      status.textContent = `Scan complete for ${rep.hostname}: ${rep.findings.length} finding(s), ${rep.remediations.length} remediation(s). Report saved to Reports\\ on your USB!`;
+      document.getElementById("status-line").textContent = `Scan complete for ${rep.hostname} · Health Score ${rep.health_score}/100 · ${rep.findings.length} finding(s) · Report saved to Reports\\!`;
+    });
+
+    document.getElementById("btn-clean-all").addEventListener("click", async () => {
+      if (!report) return alert("Run a scan first.");
+      const cleanups = report.remediations.filter((r) => r.category === "Cleanup");
+      if (!cleanups.length || !confirm(`Run ${cleanups.length} safe system cleanup action(s)?`)) return;
+      for (const c of cleanups) await runRemediation(c.id, c.title, true);
     });
 
     document.getElementById("btn-update-all").addEventListener("click", async () => {
       if (!report) return alert("Run a scan first.");
-      const apps = report.remediations.filter((r) => r.kind === "winget-upgrade");
-      if (!apps.length) return alert("No outdated winget apps to update.");
-      if (!confirm(`Approve upgrading ${apps.length} outdated app(s) via winget silently?`)) return;
-      for (const app of apps) {
-        await runRemediation(app.id, app.title, true);
+      const apps = report.remediations.filter((r) => r.kind === "winget-upgrade" || r.kind === "brew-upgrade");
+      if (!apps.length) return alert("No outdated apps to update.");
+      if (!confirm(`Update ${apps.length} outdated app(s) one by one and track live progress on the right?`)) return;
+      for (const a of apps) await runRemediation(a.id, a.title, true);
+    });
+
+    document.querySelectorAll("#sev-filters button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#sev-filters button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        sevFilter = btn.dataset.sev;
+        renderFindings();
+      });
+    });
+    document.getElementById("finding-search").addEventListener("input", renderFindings);
+
+    // File attachment for multimodal AI chat
+    document.getElementById("btn-attach").addEventListener("click", () => document.getElementById("chat-file").click());
+    document.getElementById("chat-file").addEventListener("change", (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        alert("Please attach files under 8 MB.");
+        return;
       }
-      document.getElementById("status-line").textContent = `Finished batch upgrade of ${apps.length} app(s). Re-run Scan to verify!`;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const b64 = String(reader.result).split(",")[1] || "";
+        pendingAttachment = { file_name: file.name, mime_type: file.type || "application/octet-stream", data_base64: b64 };
+        const prev = document.getElementById("attach-preview");
+        prev.classList.remove("hidden");
+        prev.innerHTML = `<span class="attach-chip">📎 ${esc(file.name)} (${Math.round(file.size/1024)} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+        document.getElementById("rm-att").addEventListener("click", () => {
+          pendingAttachment = null;
+          prev.classList.add("hidden");
+          prev.innerHTML = "";
+        });
+      };
+      reader.readAsDataURL(file);
     });
 
     async function sendChat(question) {
-      if (!question.trim()) return;
+      if (!question.trim() && !pendingAttachment) return;
       const box = document.getElementById("chat-box");
+      const attCopy = pendingAttachment;
+      pendingAttachment = null;
+      document.getElementById("attach-preview").classList.add("hidden");
+      document.getElementById("attach-preview").innerHTML = "";
+      document.getElementById("chat-file").value = "";
+
       const u = document.createElement("div");
-      u.className = "msg user";
-      u.textContent = question;
+      u.className = "bubble user";
+      u.textContent = (attCopy ? `[Attached: ${attCopy.file_name}]\n` : "") + (question || "Analyze this file.");
       box.appendChild(u);
 
       const a = document.createElement("div");
-      a.className = "msg ai";
-      a.textContent = "Thinking...";
+      a.className = "bubble ai";
+      a.innerHTML = `<div class="bubble-meta">JN RESCUE AI</div>Thinking...`;
       box.appendChild(a);
       box.scrollTop = box.scrollHeight;
 
@@ -343,32 +602,33 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          question,
+          question: question || "Please interpret this attached file and highlight any issues or action steps.",
           mode: document.getElementById("ai-mode").value,
           gemini_key: document.getElementById("gemini-key").value.trim(),
+          attachment: attCopy,
         }),
       });
       const data = await res.json();
-      a.textContent = `[${data.provider || "Assistant"}]\n${data.answer || data.error}`;
+      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN RESCUE AI")}</div>${esc(data.answer || data.error)}`;
       box.scrollTop = box.scrollHeight;
     }
 
     document.getElementById("btn-send-chat").addEventListener("click", () => {
       const inp = document.getElementById("chat-input");
-      const q = inp.value;
-      inp.value = "";
+      const q = inp.value; inp.value = "";
       sendChat(q);
     });
     document.getElementById("chat-input").addEventListener("keydown", (e) => {
       if (e.key === "Enter") document.getElementById("btn-send-chat").click();
     });
-    document.querySelectorAll(".quick-q").forEach((b) => {
-      b.addEventListener("click", () => sendChat(b.dataset.q));
-    });
+    document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
 
     fetch("/api/state").then((r) => r.json()).then((d) => {
+      document.getElementById("side-admin").textContent = d.is_admin ? "YES (Admin)" : "NO (Standard)";
+      document.getElementById("side-admin").style.color = d.is_admin ? "var(--green)" : "var(--amber)";
+      document.getElementById("side-net").textContent = d.online ? "Online" : "Offline";
+      if (d.local_llm) document.getElementById("llm-status").textContent = `Local Offline LLM Connected: ${d.local_llm}`;
       if (d.report) renderReport(d.report);
-      if (d.local_llm) document.getElementById("llm-status").textContent = `Detected local offline LLM: ${d.local_llm}!`;
     });
   </script>
 </body>

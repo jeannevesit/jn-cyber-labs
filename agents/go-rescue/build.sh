@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile JN Rescue AI standalone portable Windows executables (x64 + ARM64).
+# Cross-compile JN Rescue AI v2.0 for Windows (x64 + ARM64) AND macOS (ARM64 .app).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -8,51 +8,66 @@ mkdir -p "${OUT_DIR}"
 
 cd "${ROOT_DIR}/agents/go-rescue"
 
-echo "1/3 Running go vet..."
+echo "1/4 Running go vet..."
 go vet ./...
 
-echo "2/3 Cross-compiling JN-Rescue-AI.exe (Windows x64) and JN-Rescue-AI-ARM64.exe (Windows ARM64)..."
+echo "2/4 Cross-compiling Windows x64, Windows ARM64, and macOS ARM64 binaries..."
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "${OUT_DIR}/JN-Rescue-AI.exe" .
 CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o "${OUT_DIR}/JN-Rescue-AI-ARM64.exe" .
+CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o "${OUT_DIR}/jn-rescue-macos-arm64" .
 
-echo "3/3 Creating portable launcher & USB guide..."
-cat > "${OUT_DIR}/Run-As-Admin.bat" <<'BAT'
-@echo off
-title JN Rescue AI — Elevated Launcher
-powershell -NoProfile -Command "Start-Process -FilePath '%~dp0JN-Rescue-AI.exe' -Verb RunAs"
-BAT
+echo "3/4 Packaging double-click macOS app (JN Rescue AI.app) cleanly in /tmp..."
+STAGE="$(mktemp -d /tmp/jn-rescue-mac.XXXXXX)"
+APP_TMP="${STAGE}/JN Rescue AI.app"
+SCRIPT_TMP="${STAGE}/launcher.applescript"
+cat > "${SCRIPT_TMP}" <<'APPLESCRIPT'
+on run
+	set appPath to POSIX path of (path to me)
+	set binPath to appPath & "Contents/Resources/jn-rescue-bin"
+	do shell script "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; nohup " & quoted form of binPath & " >/tmp/jn-rescue-ai.log 2>&1 &"
+	delay 0.7
+	open location "http://127.0.0.1:8787"
+end run
+APPLESCRIPT
 
+osacompile -o "${APP_TMP}" "${SCRIPT_TMP}"
+cp "${OUT_DIR}/jn-rescue-macos-arm64" "${APP_TMP}/Contents/Resources/jn-rescue-bin"
+chmod +x "${APP_TMP}/Contents/Resources/jn-rescue-bin"
+xattr -cr "${APP_TMP}" 2>/dev/null || true
+codesign --force --deep --sign - "${APP_TMP}"
+codesign --verify --deep --strict "${APP_TMP}"
+
+rm -rf "${OUT_DIR}/JN Rescue AI.app"
+cp -R "${APP_TMP}" "${OUT_DIR}/JN Rescue AI.app"
+xattr -cr "${OUT_DIR}/JN Rescue AI.app" 2>/dev/null || true
+rm -rf "${STAGE}"
+
+echo "4/4 Creating portable README..."
 cat > "${OUT_DIR}/README-USB.txt" <<'TXT'
 ========================================================================
-JN RESCUE AI — Portable Windows Security, Remediation & AI USB Toolkit
+JN RESCUE AI v2.0 — Portable Windows & macOS Security, Cleanup & AI USB
 Founded by Jean Neves · JN Cyber Labs
 ========================================================================
 
-HOW TO USE ON ANY WINDOWS PC (100% DISCONNECTED FROM YOUR MAC):
-1. Double-click "JN-Rescue-AI.exe" (Standard x64 Windows PCs)
-   OR double-click "Run-As-Admin.bat" to unlock Admin fixes (Firewall,
-   SMBv1 hardening, and sfc /verifyonly).
-   (For UTM Windows on Apple Silicon Mac, run "JN-Rescue-AI-ARM64.exe".)
-2. Your browser opens automatically at http://127.0.0.1:8787
-3. Click "Run Full Windows Scan" to inspect Defender, Firewall, SMBv1,
-   Startup persistence items, Top Processes, Ports, and outdated apps.
-4. Go to "2. Fix & Patch" to run Microsoft Defender Quick Scan, update
-   virus signatures, upgrade outdated apps via winget, or repair Firewall.
-5. Every scan report (.md & .json) and remediation audit log is saved
-   automatically in the "Reports\" folder right on this USB drive.
+WINDOWS (ANY PC — 100% STANDALONE):
+1. Double-click "JN-Rescue-AI.exe" (Standard x64 PCs)
+   or "JN-Rescue-AI-ARM64.exe" (UTM Windows on Apple Silicon Mac).
+2. Click "Yes" on the Windows UAC Administrator prompt — the app auto-
+   elevates so Firewall, Defender, SMBv1, Temp Cleanup & Winget fixes
+   work out of the box!
+3. Your browser opens automatically at http://127.0.0.1:8787
 
-OPTIONAL — 100% OFFLINE CONVERSATIONAL LLM (EXCEL / IT / SECURITY):
-- Place portable llama-server.exe (from llama.cpp) + any small GGUF model
-  (e.g., Qwen2.5-3B-Instruct-Q4_K_M.gguf) on this USB and launch:
-    llama-server.exe -m Qwen2.5-3B-Instruct-Q4_K_M.gguf --port 8081
-- JN Rescue AI automatically detects localhost:8081 (or Ollama on 11434
-  / LM Studio on 1234) and uses it completely offline!
-- When Wi-Fi is available, you can also paste a Gemini API key into the
-  AI Assistant tab (kept in browser memory only, never written to USB).
+MACOS (DOUBLE-CLICK):
+- Double-click "JN Rescue AI.app" -> opens http://127.0.0.1:8787 with
+  the exact same UI, Cleanup, Home Network Audit & ChatGPT-style AI!
 
-SECURITY HYGIENE REMINDER:
-Before plugging this USB into an infected third-party PC, keep personal
-documents on a separate drive so active ransomware/malware cannot access them.
+AI ASSISTANT + IMAGE / PDF / LOG UPLOAD:
+- Works offline immediately with built-in diagnostic knowledge base.
+- Auto-detects LM Studio (1234), Ollama (11434), or portable llama.cpp
+  (8081) for 100% offline LLM chat.
+- When online, paste a Gemini API key in Tab 5 (memory only, never saved
+  to USB) to analyze uploaded screenshots, Excel images, PDFs & logs!
 TXT
 
+rm -f "${OUT_DIR}/Run-As-Admin.bat"
 ls -lh "${OUT_DIR}"
