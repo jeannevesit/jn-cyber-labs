@@ -524,11 +524,43 @@ func runFullTriage() *TriageReport {
 				ID:            "sfc-verify",
 				Category:      "Antivirus & OS",
 				Title:         "Verify Windows System Files (sfc /verifyonly)",
-				Description:   "Checks protected Windows OS files for corruption or tampering.",
+				Description:   "Checks protected Windows OS files for corruption or tampering (read-only).",
 				Kind:          "sfc-verify",
 				RequiresAdmin: true,
 			},
+			RemediationAction{
+				ID:            "dism-sfc-repair",
+				Category:      "Antivirus & OS",
+				Title:         "Repair Corrupted Windows System Files (DISM + SFC /scannow)",
+				Description:   "Runs Microsoft DISM /RestoreHealth followed by SFC /scannow to repair corrupted OS system files (takes 3–10 min).",
+				Kind:          "dism-sfc-repair",
+				RequiresAdmin: true,
+			},
 		)
+
+		// Safe Windows Registry Orphan Audit (Startup, App Paths, MUI Cache — dead .exe paths only)
+		orphanCount, orphanSamples := countWindowsRegistryOrphans(ps)
+		regTitle := "Clean Orphaned Windows Registry Entries (Auto .reg Backup)"
+		if orphanCount > 0 {
+			regTitle = fmt.Sprintf("Clean Orphaned Windows Registry Entries (%d found · Auto .reg Backup)", orphanCount)
+			sampleSummary := strings.Join(orphanSamples, "; ")
+			rep.Findings = append(rep.Findings, Finding{
+				ID:             "win-reg-orphans",
+				Category:       "Registry",
+				Severity:       "low",
+				Title:          fmt.Sprintf("%d orphaned Windows Registry entries detected", orphanCount),
+				Description:    fmt.Sprintf("Leftover Startup, App Paths, or MUI Cache entries point to deleted executables (%s).", sampleSummary),
+				Recommendation: "Use 'Clean Orphaned Windows Registry Entries' (automatically creates a .reg backup in Reports\\ before removing dead entries).",
+				FixActionID:    "clean-registry-orphans",
+			})
+		}
+		rep.Remediations = append(rep.Remediations, RemediationAction{
+			ID:          "clean-registry-orphans",
+			Category:    "Cleanup",
+			Title:       regTitle,
+			Description: "Safely removes only verified dead Startup / App Paths / MUI Cache references pointing to missing .exe files, after exporting a native .reg backup to Reports\\.",
+			Kind:        "clean-registry-orphans",
+		})
 		rep.Remediations = append(rep.Remediations, netRems...)
 
 		// 1. Firewall
@@ -880,6 +912,20 @@ func executeAllowlistedAction(action RemediationAction) ActionResult {
 		rc, out, errOut = runCmd(8*time.Minute, "sfc.exe", "/verifyonly")
 		res.Success = rc == 0
 		res.Output = strings.TrimSpace(out + "\n" + errOut)
+	case "dism-sfc-repair":
+		dismRC, dismOut, dismErr := runCmd(12*time.Minute, "DISM.exe", "/Online", "/Cleanup-Image", "/RestoreHealth")
+		sfcRC, sfcOut, sfcErr := runCmd(12*time.Minute, "sfc.exe", "/scannow")
+		rc = sfcRC
+		if dismRC != 0 && rc == 0 {
+			rc = dismRC
+		}
+		res.Success = dismRC == 0 && sfcRC == 0
+		res.Output = strings.TrimSpace(fmt.Sprintf(
+			"=== DISM /RestoreHealth (exit %d) ===\n%s\n\n=== SFC /scannow (exit %d) ===\n%s",
+			dismRC, strings.TrimSpace(dismOut+"\n"+dismErr), sfcRC, strings.TrimSpace(sfcOut+"\n"+sfcErr),
+		))
+	case "clean-registry-orphans":
+		res.Success, res.Output = cleanWindowsRegistryOrphansSafe()
 	default:
 		res.Success = false
 		res.Output = "Action kind not in strict allowlist."
@@ -905,4 +951,187 @@ func executeAllowlistedAction(action RemediationAction) ActionResult {
 	stateMu.Unlock()
 	appendAuditLog(res)
 	return res
+}
+
+// countWindowsRegistryOrphans performs a safe read-only audit of leftover Startup,
+// App Paths, and MUI Cache registry entries pointing to deleted .exe files on mounted drives.
+func countWindowsRegistryOrphans(ps string) (int, []string) {
+	if runtime.GOOS != "windows" {
+		return 0, nil
+	}
+	script := `
+$orphans = @()
+function Extract-ExePath([string]$raw) {
+  if (-not $raw) { return $null }
+  $s = $raw.Trim()
+  if ($s -match '^"([A-Za-z]:\\[^"]+?\.exe)"') { return $Matches[1] }
+  if ($s -match '^([A-Za-z]:\\[^\s]+?\.exe)(?:\s|$)') { return $Matches[1] }
+  return $null
+}
+function Is-SafeOrphan([string]$exe) {
+  if (-not $exe) { return $false }
+  if ($exe -match '^[A-Za-z]:\\Windows\\') { return $false }
+  $root = $exe.Substring(0, 3)
+  if (-not (Test-Path -LiteralPath $root)) { return $false }
+  return -not (Test-Path -LiteralPath $exe)
+}
+
+# 1. HKCU Startup Run
+$runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (Test-Path $runPath) {
+  $props = Get-ItemProperty $runPath -ErrorAction SilentlyContinue
+  foreach ($p in $props.PSObject.Properties) {
+    if ($p.Name -like 'PS*') { continue }
+    $exe = Extract-ExePath ([string]$p.Value)
+    if (Is-SafeOrphan $exe) { $orphans += "Startup: $($p.Name)" }
+  }
+}
+
+# 2. HKCU App Paths
+$appPaths = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths'
+if (Test-Path $appPaths) {
+  foreach ($k in (Get-ChildItem $appPaths -ErrorAction SilentlyContinue)) {
+    $val = (Get-ItemProperty $k.PSPath -Name '(default)' -ErrorAction SilentlyContinue).'(default)'
+    $exe = Extract-ExePath ([string]$val)
+    if (Is-SafeOrphan $exe) { $orphans += "AppPath: $($k.PSChildName)" }
+  }
+}
+
+# 3. HKCU MUI Cache
+$muiPath = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache'
+if (Test-Path $muiPath) {
+  $props = Get-ItemProperty $muiPath -ErrorAction SilentlyContinue
+  foreach ($p in $props.PSObject.Properties) {
+    if ($p.Name -like 'PS*') { continue }
+    if ($p.Name -match '^([A-Za-z]:\\[^<>|*?]+?\.exe)') {
+      $exe = $Matches[1]
+      if (Is-SafeOrphan $exe) { $orphans += "MuiCache: $(Split-Path -Leaf $exe)" }
+    }
+  }
+}
+
+[PSCustomObject]@{ count = $orphans.Count; samples = @($orphans | Select-Object -First 5) } | ConvertTo-Json -Compress
+`
+	rc, out, _ := runCmd(15*time.Second, ps, "-NoProfile", "-Command", script)
+	if rc != 0 || strings.TrimSpace(out) == "" {
+		return 0, nil
+	}
+	var parsed struct {
+		Count   int      `json:"count"`
+		Samples []string `json:"samples"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &parsed); err != nil {
+		return 0, nil
+	}
+	return parsed.Count, parsed.Samples
+}
+
+// cleanWindowsRegistryOrphansSafe exports native .reg backups first, then removes ONLY
+// verified orphaned Startup, App Paths, and MUI Cache entries pointing to missing .exe files
+// on currently mounted drives (strictly skipping C:\Windows\).
+func cleanWindowsRegistryOrphansSafe() (bool, string) {
+	if runtime.GOOS != "windows" {
+		return false, "Windows Registry cleanup is only available on Windows."
+	}
+	ps := findPowerShell()
+	stamp := time.Now().Format("20060102-150405")
+	backupDir := filepath.Join(exeDir(), "Reports", "registry-backup-"+stamp)
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		return false, fmt.Sprintf("Aborted: could not create backup folder (%v).", err)
+	}
+
+	// Step 1: Native .reg backups before modifying any key
+	backups := [][2]string{
+		{`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, filepath.Join(backupDir, "hkcu-run.reg")},
+		{`HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths`, filepath.Join(backupDir, "hkcu-app-paths.reg")},
+		{`HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache`, filepath.Join(backupDir, "hkcu-muicache.reg")},
+	}
+	exportedCount := 0
+	for _, b := range backups {
+		if rc, _, _ := runCmd(15*time.Second, "reg.exe", "export", b[0], b[1], "/y"); rc == 0 {
+			exportedCount++
+		}
+	}
+	if exportedCount == 0 {
+		return false, "Aborted: reg.exe backup failed before cleanup (zero changes were made)."
+	}
+
+	// Step 2: Remove only verified dead entries on mounted drives (never C:\Windows\)
+	cleanScript := `
+$removed = @()
+function Extract-ExePath([string]$raw) {
+  if (-not $raw) { return $null }
+  $s = $raw.Trim()
+  if ($s -match '^"([A-Za-z]:\\[^"]+?\.exe)"') { return $Matches[1] }
+  if ($s -match '^([A-Za-z]:\\[^\s]+?\.exe)(?:\s|$)') { return $Matches[1] }
+  return $null
+}
+function Is-SafeOrphan([string]$exe) {
+  if (-not $exe) { return $false }
+  if ($exe -match '^[A-Za-z]:\\Windows\\') { return $false }
+  $root = $exe.Substring(0, 3)
+  if (-not (Test-Path -LiteralPath $root)) { return $false }
+  return -not (Test-Path -LiteralPath $exe)
+}
+
+$runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (Test-Path $runPath) {
+  $props = Get-ItemProperty $runPath -ErrorAction SilentlyContinue
+  foreach ($p in $props.PSObject.Properties) {
+    if ($p.Name -like 'PS*') { continue }
+    $exe = Extract-ExePath ([string]$p.Value)
+    if (Is-SafeOrphan $exe) {
+      Remove-ItemProperty -Path $runPath -Name $p.Name -ErrorAction SilentlyContinue
+      $removed += "Startup: $($p.Name)"
+    }
+  }
+}
+
+$appPaths = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths'
+if (Test-Path $appPaths) {
+  foreach ($k in (Get-ChildItem $appPaths -ErrorAction SilentlyContinue)) {
+    $val = (Get-ItemProperty $k.PSPath -Name '(default)' -ErrorAction SilentlyContinue).'(default)'
+    $exe = Extract-ExePath ([string]$val)
+    if (Is-SafeOrphan $exe) {
+      Remove-Item -LiteralPath $k.PSPath -Recurse -Force -ErrorAction SilentlyContinue
+      $removed += "AppPath: $($k.PSChildName)"
+    }
+  }
+}
+
+$muiPath = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache'
+if (Test-Path $muiPath) {
+  $props = Get-ItemProperty $muiPath -ErrorAction SilentlyContinue
+  foreach ($p in $props.PSObject.Properties) {
+    if ($p.Name -like 'PS*') { continue }
+    if ($p.Name -match '^([A-Za-z]:\\[^<>|*?]+?\.exe)') {
+      $exe = $Matches[1]
+      if (Is-SafeOrphan $exe) {
+        Remove-ItemProperty -Path $muiPath -Name $p.Name -ErrorAction SilentlyContinue
+        $removed += "MuiCache: $(Split-Path -Leaf $exe)"
+      }
+    }
+  }
+}
+
+[PSCustomObject]@{ count = $removed.Count; items = @($removed | Select-Object -First 20) } | ConvertTo-Json -Compress
+`
+	rc, out, errOut := runCmd(30*time.Second, ps, "-NoProfile", "-Command", cleanScript)
+	if rc != 0 {
+		return false, fmt.Sprintf("Registry cleanup exited with code %d: %s\nBackup preserved at: %s", rc, strings.TrimSpace(out+"\n"+errOut), backupDir)
+	}
+	var parsed struct {
+		Count int      `json:"count"`
+		Items []string `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &parsed); err != nil {
+		return true, fmt.Sprintf("Registry cleanup completed. Backup saved to: %s", backupDir)
+	}
+	if parsed.Count == 0 {
+		return true, fmt.Sprintf("No orphaned registry entries needed removal. Backup saved to: %s", backupDir)
+	}
+	return true, fmt.Sprintf(
+		"Safely removed %d orphaned registry entries:\n- %s\n\nAutomatic .reg undo backup saved to:\n%s",
+		parsed.Count, strings.Join(parsed.Items, "\n- "), backupDir,
+	)
 }
