@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jn-ai-portal",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  // Private R2 bucket storing JN-AI.exe, JN-AI-ARM64.exe, and JN-AI-macOS.zip.
+  // Create once: npx wrangler r2 bucket create jn-ai-releases
+  "r2_buckets": [
+    {
+      "binding": "RELEASES_BUCKET",
+      "bucket_name": "jn-ai-releases"
+    }
+  ]
+  // Optional custom domain (uncomment once zone is active in Cloudflare):
+  // "routes": [
+  //   { "pattern": "ai.jeannevesit.com", "custom_domain": true }
+  // ]
+}
