@@ -212,7 +212,7 @@ func main() {
 		sysCtx := buildSystemContext(rep)
 
 		if (req.Mode == "gemini" || (req.Mode == "auto" && req.GeminiKey != "")) && req.GeminiKey != "" {
-			if ans, err := askGeminiMultimodal(req.GeminiKey, sysCtx, req); err == nil {
+			if ans, err := askGeminiMultimodal(r.Context(), req.GeminiKey, sysCtx, req); err == nil {
 				writeJSON(w, 200, map[string]string{"provider": "Gemini 2.5 Flash (Multimodal Cloud)", "answer": ans})
 				return
 			}
@@ -246,7 +246,7 @@ func main() {
 				}
 			}
 			if localURL != "" {
-				if ans, err := askLocalOpenAICompat(localURL, model, sysCtx, req); err == nil {
+				if ans, err := askLocalOpenAICompat(r.Context(), localURL, model, sysCtx, req); err == nil {
 					provider := "USB Portable AI (100% Offline)"
 					if strings.Contains(localURL, "11434") {
 						provider = "Ollama (Local)"

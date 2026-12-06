@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -370,7 +371,7 @@ func fetchFreeWebSnippets(query string) string {
 	return "Live Web Search Results (" + time.Now().Format("2006-01-02") + "):\n" + strings.Join(lines, "\n")
 }
 
-func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (string, error) {
+func askLocalOpenAICompat(ctx context.Context, baseURL, model, sysCtx string, req ChatRequest) (string, error) {
 	today := time.Now().Format("2006-01-02")
 	webCtx := ""
 	if req.WebSearch {
@@ -427,7 +428,12 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 	}
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 120 * time.Second}
-	resp, err := client.Post(baseURL, "application/json", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return "", err
 	}
@@ -450,7 +456,7 @@ func askLocalOpenAICompat(baseURL, model, sysCtx string, req ChatRequest) (strin
 	return strings.TrimSpace(content), nil
 }
 
-func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error) {
+func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
 	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey
 	var hist strings.Builder
 	for _, turn := range req.History {
@@ -477,7 +483,12 @@ func askGeminiMultimodal(apiKey, sysCtx string, req ChatRequest) (string, error)
 	payload := map[string]any{"contents": []map[string]any{{"parts": parts}}}
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 45 * time.Second}
-	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return "", err
 	}

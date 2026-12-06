@@ -7,22 +7,22 @@
   <link rel="icon" type="image/png" href="/logo.png" />
   <style>
     :root, [data-theme="matrix"] {
-      --bg: #030806;
-      --sidebar: rgba(4, 12, 9, 0.88);
-      --card: rgba(8, 22, 16, 0.78);
-      --card2: rgba(5, 14, 10, 0.86);
-      --border: rgba(0, 255, 102, 0.22);
-      --border-strong: rgba(0, 255, 102, 0.55);
-      --accent: #00FF66;
+      --bg: #020705;
+      --sidebar: rgba(4, 11, 8, 0.92);
+      --card: rgba(7, 19, 14, 0.84);
+      --card2: rgba(5, 13, 10, 0.9);
+      --border: rgba(16, 185, 129, 0.24);
+      --border-strong: rgba(16, 185, 129, 0.52);
+      --accent: #10B981;
       --accent2: #22D3EE;
-      --accent-dim: rgba(0, 255, 102, 0.13);
-      --glow: 0 0 22px rgba(0, 255, 102, 0.16);
-      --text: #E6FFF0;
-      --muted: #7DA890;
-      --red: #FF5C77;
-      --orange: #FF9E44;
-      --amber: #FACC15;
-      --green: #00FF66;
+      --accent-dim: rgba(16, 185, 129, 0.14);
+      --glow: 0 0 18px rgba(16, 185, 129, 0.14);
+      --text: #DCECE4;
+      --muted: #769B88;
+      --red: #F87171;
+      --orange: #FB923C;
+      --amber: #EAB308;
+      --green: #10B981;
     }
     [data-theme="cyber"] {
       --bg: #050B14;
@@ -53,7 +53,7 @@
     /* Animated Matrix Rain Canvas + Subtle Scanlines */
     #matrix-canvas {
       position: fixed; inset: 0; width: 100vw; height: 100vh;
-      z-index: 0; pointer-events: none; opacity: 0.22;
+      z-index: 0; pointer-events: none; opacity: 0.15;
       transition: opacity 0.3s ease;
     }
     body.rain-off #matrix-canvas { opacity: 0; }
@@ -425,7 +425,7 @@
 
         <div class="chat-messages" id="chat-box">
           <div class="bubble ai">
-            <div class="bubble-meta">JN AI // NEURAL CORE</div>Welcome back, Jean. I'm <strong>JN AI</strong> running directly from your portable USB drive. Ask me anything — cybersecurity, Windows repair, Excel formulas, coding, or attach a screenshot/PDF/log (📎).
+            <div class="bubble-meta">JN AI // NEURAL CORE</div>Hello! Welcome to <strong>JN AI</strong> — your portable security, system repair, and offline AI assistant. Ask me anything (cybersecurity, Windows fixes, Excel formulas, coding) or attach a screenshot, PDF, or log file (📎).
           </div>
         </div>
 
@@ -435,6 +435,7 @@
             <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
             <button class="btn-secondary" id="btn-attach">📎 Attach Image / PDF</button>
             <input id="chat-input" placeholder="Enter command or ask JN AI anything..." style="flex:1;" />
+            <button class="btn-secondary hidden" id="btn-stop-chat" style="border-color:var(--red); color:var(--red);">■ Stop</button>
             <button class="btn-primary" id="btn-send-chat">Send ↵</button>
           </div>
         </div>
@@ -463,9 +464,9 @@
     function drawMatrix() {
       if (!rainEnabled) return;
       const isCyber = document.documentElement.getAttribute("data-theme") === "cyber";
-      ctx.fillStyle = isCyber ? "rgba(5, 11, 20, 0.08)" : "rgba(3, 8, 6, 0.08)";
+      ctx.fillStyle = isCyber ? "rgba(5, 11, 20, 0.08)" : "rgba(2, 7, 5, 0.09)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = isCyber ? "#22D3EE" : "#00FF66";
+      ctx.fillStyle = isCyber ? "#22D3EE" : "#15803D";
       ctx.font = fontSize + "px ui-monospace, monospace";
       for (let i = 0; i < drops.length; i++) {
         const ch = glyphs[Math.floor(Math.random() * glyphs.length)];
@@ -498,6 +499,7 @@
     let sevFilter = "ALL";
     let pendingAttachment = null;
     let chatHistory = [];
+    let activeChatController = null;
     const actionStates = {};
 
     function esc(v) {
@@ -517,7 +519,7 @@
       });
       safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
       safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      safe = safe.replace(/^###\s+(.+)$/gm, "<div style='font-weight:800;color:var(--accent);margin:8px 0 4px;'>$1</div>");
+      safe = safe.replace(/^#{1,4}\s+(.+)$/gm, "<div style='font-weight:800;color:var(--accent);margin:8px 0 4px;'>$1</div>");
       safe = safe.replace(/\n/g, "<br/>");
       codeBlocks.forEach((html, idx) => { safe = safe.replace(`@@CODEBLOCK_${idx}@@`, html); });
       return safe;
@@ -769,8 +771,23 @@
       reader.readAsDataURL(file);
     });
 
+    document.getElementById("btn-stop-chat").addEventListener("click", () => {
+      if (activeChatController) {
+        activeChatController.abort();
+        activeChatController = null;
+      }
+    });
+
     async function sendChat(question) {
       if (!question.trim() && !pendingAttachment) return;
+      if (activeChatController) activeChatController.abort();
+      activeChatController = new AbortController();
+
+      const stopBtn = document.getElementById("btn-stop-chat");
+      const sendBtn = document.getElementById("btn-send-chat");
+      stopBtn.classList.remove("hidden");
+      sendBtn.disabled = true;
+
       const box = document.getElementById("chat-box");
       const attCopy = pendingAttachment;
       pendingAttachment = null;
@@ -789,26 +806,39 @@
       box.appendChild(a);
       box.scrollTop = box.scrollHeight;
 
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: question || "Please interpret this attached file and highlight any issues or action steps.",
-          history: chatHistory,
-          web_search: document.getElementById("chk-web-search").checked,
-          mode: document.getElementById("ai-mode").value,
-          gemini_key: document.getElementById("gemini-key").value.trim(),
-          attachment: attCopy,
-        }),
-      });
-      const data = await res.json();
-      const replyText = data.answer || data.error || "";
-      a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN AI")}</div>${renderMarkdown(replyText)}`;
-      if (data.answer) {
-        chatHistory.push({ role: "user", content: question || "Analyze attachment" });
-        chatHistory.push({ role: "assistant", content: data.answer });
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: activeChatController.signal,
+          body: JSON.stringify({
+            question: question || "Please interpret this attached file and highlight any issues or action steps.",
+            history: chatHistory,
+            web_search: document.getElementById("chk-web-search").checked,
+            mode: document.getElementById("ai-mode").value,
+            gemini_key: document.getElementById("gemini-key").value.trim(),
+            attachment: attCopy,
+          }),
+        });
+        const data = await res.json();
+        const replyText = data.answer || data.error || "";
+        a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN AI")}</div>${renderMarkdown(replyText)}`;
+        if (data.answer) {
+          chatHistory.push({ role: "user", content: question || "Analyze attachment" });
+          chatHistory.push({ role: "assistant", content: data.answer });
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          a.innerHTML = `<div class="bubble-meta">JN AI // STOPPED</div><span style="color:var(--amber);">■ Generation stopped by user.</span>`;
+        } else {
+          a.innerHTML = `<div class="bubble-meta">JN AI // ERROR</div>${esc(err?.message || "Request failed")}`;
+        }
+      } finally {
+        activeChatController = null;
+        stopBtn.classList.add("hidden");
+        sendBtn.disabled = false;
+        box.scrollTop = box.scrollHeight;
       }
-      box.scrollTop = box.scrollHeight;
     }
 
     document.getElementById("btn-send-chat").addEventListener("click", () => {
