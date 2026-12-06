@@ -366,8 +366,32 @@ async function runOnlineWebScan(rawInput: string) {
   if (h.get("x-nf-request-id")) detectedStack.push("Netlify");
   if (detectedStack.length === 0 && h.get("server")) detectedStack.push(h.get("server")!);
 
+  const isCF = detectedStack.includes("Cloudflare");
+  const isVercel = detectedStack.includes("Vercel");
+  const isNetlify = detectedStack.includes("Netlify");
+
+  const getFixUrl = (checkName: string): { url: string; label: string } => {
+    if (checkName.startsWith("DNS ")) {
+      if (isCF) return { url: "https://dash.cloudflare.com/?to=/:account/:zone/dns/records", label: "Open Cloudflare DNS ↗" };
+      return { url: "https://www.cloudflare.com/learning/dns/dns-records/dns-dmarc-record/", label: "DNS Guide ↗" };
+    }
+    if (checkName === "strict-transport-security") {
+      if (isCF) return { url: "https://dash.cloudflare.com/?to=/:account/:zone/ssl-tls/edge-certificates", label: "Open HSTS / Transform Rules ↗" };
+    }
+    if (isCF) return { url: "https://dash.cloudflare.com/?to=/:account/:zone/rules/transform-rules/modify-response-header", label: "Open Transform Rules ↗" };
+    if (isVercel) return { url: "https://vercel.com/dashboard", label: "Open Vercel ↗" };
+    if (isNetlify) return { url: "https://app.netlify.com/", label: "Open Netlify ↗" };
+    return { url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers", label: "Fix Guide ↗" };
+  };
+
+  const enrichedChecks = checks.map((c) => {
+    if (c.status === "pass") return c;
+    const link = getFixUrl(c.name);
+    return { ...c, fix_url: link.url, fix_label: link.label };
+  });
+
   const missingHeaderNames = checks.filter((c) => c.status !== "pass" && !c.name.startsWith("DNS ") && c.name !== "HTTPS Transport" && c.name !== "X-Powered-By Leakage").map((c) => c.name);
-  const fixes: Array<{ title: string; where: string; snippet: string }> = [];
+  const fixes: Array<{ title: string; where: string; snippet: string; fix_url: string; fix_label: string }> = [];
 
   if (missingHeaderNames.length > 0) {
     const headerLines = [
@@ -378,13 +402,16 @@ async function runOnlineWebScan(rawInput: string) {
       "Referrer-Policy: strict-origin-when-cross-origin",
       "Permissions-Policy: camera=(), microphone=(), geolocation=()",
     ];
-    const where = detectedStack.includes("Cloudflare")
+    const where = isCF
       ? "Cloudflare Dashboard → " + domain + " → Rules → Transform Rules → Modify Response Header (add Static headers below)"
       : "Web server / hosting config (_headers, vercel.json, or Nginx add_header)";
+    const link = getFixUrl("content-security-policy");
     fixes.push({
       title: "Add Missing HTTP Security Headers (" + missingHeaderNames.length + ")",
       where,
       snippet: headerLines.join("\n"),
+      fix_url: link.url,
+      fix_label: link.label,
     });
   }
 
@@ -392,10 +419,13 @@ async function runOnlineWebScan(rawInput: string) {
     const dnsLines: string[] = [];
     if (!spf) dnsLines.push(`Type: TXT | Name: @       | Content: v=spf1 -all   (or include your email provider, e.g. include:_spf.google.com ~all)`);
     if (!dmarc) dnsLines.push(`Type: TXT | Name: _dmarc  | Content: v=DMARC1; p=quarantine; sp=quarantine; adkim=s; aspf=s;`);
+    const link = getFixUrl("DNS SPF Record");
     fixes.push({
       title: "Add DNS Email Spoofing Protection (SPF / DMARC)",
-      where: (detectedStack.includes("Cloudflare") ? "Cloudflare Dashboard → " + domain + " → DNS → Records" : "Your DNS provider → DNS Records for " + domain),
+      where: (isCF ? "Cloudflare Dashboard → " + domain + " → DNS → Records" : "Your DNS provider → DNS Records for " + domain),
       snippet: dnsLines.join("\n"),
+      fix_url: link.url,
+      fix_label: link.label,
     });
   }
 
@@ -404,11 +434,129 @@ async function runOnlineWebScan(rawInput: string) {
     domain,
     http_status: res.status,
     stack: detectedStack.join(" + ") || "Standard HTTPS",
+    is_cloudflare: isCF,
     score: Math.max(0, Math.min(100, score)),
     scanned_at: new Date().toISOString(),
-    checks,
+    checks: enrichedChecks,
     fixes,
   };
+}
+
+async function applyCloudflareAutoFix(domainInput: string, cfToken: string, mode: "headers" | "dns" | "all", spfValue?: string) {
+  const cleanDomain = domainInput.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "");
+  if (!cleanDomain || isBlockedTargetHost(cleanDomain)) {
+    throw new Error("Invalid or blocked domain.");
+  }
+  const token = cfToken.trim();
+  if (!token) throw new Error("Paste a scoped Cloudflare API Token first.");
+
+  const cfFetch = async (path: string, init: RequestInit = {}) => {
+    const r = await fetch("https://api.cloudflare.com/client/v4" + path, {
+      ...init,
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+        ...(init.headers ?? {}),
+      },
+    });
+    const data = (await r.json()) as { success?: boolean; errors?: Array<{ message?: string }>; result?: unknown };
+    if (!r.ok || !data.success) {
+      const errMsg = (data.errors ?? []).map((e) => e.message).filter(Boolean).join("; ") || `HTTP ${r.status}`;
+      throw new Error(`Cloudflare API error: ${errMsg}`);
+    }
+    return data.result;
+  };
+
+  // Find zone matching domain (or parent apex domain)
+  const parts = cleanDomain.split(".");
+  let zone: { id: string; name: string } | null = null;
+  for (let i = 0; i <= Math.max(0, parts.length - 2); i++) {
+    const candidate = parts.slice(i).join(".");
+    const zones = (await cfFetch("/zones?name=" + encodeURIComponent(candidate))) as Array<{ id: string; name: string }>;
+    if (zones && zones.length > 0) {
+      zone = zones[0];
+      break;
+    }
+  }
+  if (!zone) {
+    throw new Error(`Zone '${cleanDomain}' not found in the Cloudflare account for this API token.`);
+  }
+
+  const actions: string[] = [];
+
+  if (mode === "headers" || mode === "all") {
+    let existingRules: Array<Record<string, unknown>> = [];
+    try {
+      const ep = (await cfFetch(`/zones/${zone.id}/rulesets/phases/http_response_headers_transform/entrypoint`)) as {
+        rules?: Array<Record<string, unknown>>;
+      };
+      existingRules = (ep?.rules ?? []).filter((r) => r.description !== "JN Cyber Labs — Security Headers");
+    } catch {
+      // Entrypoint may not exist yet on fresh zones — PUT creates it
+      existingRules = [];
+    }
+
+    const secRule = {
+      action: "rewrite",
+      expression: "true",
+      description: "JN Cyber Labs — Security Headers",
+      enabled: true,
+      action_parameters: {
+        headers: {
+          "Strict-Transport-Security": { operation: "set", value: "max-age=31536000; includeSubDomains; preload" },
+          "Content-Security-Policy": { operation: "set", value: "default-src 'self' https: data: 'unsafe-inline'; frame-ancestors 'none';" },
+          "X-Content-Type-Options": { operation: "set", value: "nosniff" },
+          "X-Frame-Options": { operation: "set", value: "DENY" },
+          "Referrer-Policy": { operation: "set", value: "strict-origin-when-cross-origin" },
+          "Permissions-Policy": { operation: "set", value: "camera=(), microphone=(), geolocation=()" },
+        },
+      },
+    };
+
+    await cfFetch(`/zones/${zone.id}/rulesets/phases/http_response_headers_transform/entrypoint`, {
+      method: "PUT",
+      body: JSON.stringify({ rules: [...existingRules, secRule] }),
+    });
+    actions.push("Applied 6 HTTP Security Headers via Cloudflare Transform Rules.");
+  }
+
+  if (mode === "dns" || mode === "all") {
+    const existingTxt = (await cfFetch(`/zones/${zone.id}/dns_records?type=TXT&per_page=100`)) as Array<{
+      name: string;
+      content: string;
+    }>;
+    const hasSpf = existingTxt.some((r) => r.name.toLowerCase() === zone!.name.toLowerCase() && r.content.toLowerCase().includes("v=spf1"));
+    const hasDmarc = existingTxt.some((r) => r.name.toLowerCase() === ("_dmarc." + zone!.name).toLowerCase() && r.content.toLowerCase().includes("v=dmarc1"));
+
+    if (!hasSpf) {
+      const spfContent = (spfValue && spfValue.trim().toLowerCase().startsWith("v=spf1")) ? spfValue.trim() : "v=spf1 -all";
+      await cfFetch(`/zones/${zone.id}/dns_records`, {
+        method: "POST",
+        body: JSON.stringify({ type: "TXT", name: zone.name, content: spfContent, ttl: 1, comment: "Added by JN Cyber Labs Web Auditor" }),
+      });
+      actions.push(`Created SPF TXT record on ${zone.name} (${spfContent}).`);
+    } else {
+      actions.push(`SPF TXT record already exists on ${zone.name} (preserved).`);
+    }
+
+    if (!hasDmarc) {
+      await cfFetch(`/zones/${zone.id}/dns_records`, {
+        method: "POST",
+        body: JSON.stringify({
+          type: "TXT",
+          name: `_dmarc.${zone.name}`,
+          content: "v=DMARC1; p=quarantine; sp=quarantine; adkim=s; aspf=s;",
+          ttl: 1,
+          comment: "Added by JN Cyber Labs Web Auditor",
+        }),
+      });
+      actions.push(`Created DMARC TXT record on _dmarc.${zone.name}.`);
+    } else {
+      actions.push(`DMARC TXT record already exists on _dmarc.${zone.name} (preserved).`);
+    }
+  }
+
+  return { ok: true, zone: zone.name, actions };
 }
 
 function renderLoginPage(errorMessage = ""): Response {
@@ -829,15 +977,47 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
         if (!res.ok) throw new Error(data.error || 'Audit failed');
         const rows = (data.checks || []).map((c) => {
           const cls = c.status === 'pass' ? 'online' : c.status === 'warn' ? 'med' : 'crit';
-          return '<div class="check-row"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div>';
+          const fixBtn = c.fix_url
+            ? '<a class="btn sec sm" href="' + esc(c.fix_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;white-space:nowrap;">🔧 ' + esc(c.fix_label || 'Fix ↗') + '</a>'
+            : '';
+          return '<div class="check-row" style="align-items:center;"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><div class="row" style="gap:6px;flex-wrap:nowrap;">' + fixBtn + '<span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div></div>';
         }).join('');
+
         const fixesHtml = (data.fixes && data.fixes.length > 0)
-          ? '<div class="box-inner" style="margin-top:12px;"><h3>🛠️ How to Fix (' + esc(data.stack || 'Hosting') + ') — Copy &amp; Paste</h3>' +
-            data.fixes.map((fx) =>
-              '<div style="margin-bottom:12px;"><strong>' + esc(fx.title) + '</strong><div class="muted" style="margin:3px 0 6px;">Where: ' + esc(fx.where) + '</div><pre class="cmd">' + esc(fx.snippet) + '</pre></div>'
+          ? '<div class="box-inner" style="margin-top:12px;"><h3>🛠️ How to Fix (' + esc(data.stack || 'Hosting') + ') — Open Page or Copy</h3>' +
+            data.fixes.map((fx, idx) =>
+              '<div style="margin-bottom:14px;">' +
+                '<div class="row" style="justify-content:space-between;">' +
+                  '<strong>' + esc(fx.title) + '</strong>' +
+                  '<div class="row" style="gap:6px;">' +
+                    '<button class="btn sec sm" type="button" data-copy-snippet="snip-' + idx + '">📋 Copy</button>' +
+                    (fx.fix_url ? '<a class="btn sm" href="' + esc(fx.fix_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">' + esc(fx.fix_label || 'Open Fix Page ↗') + '</a>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<div class="muted" style="margin:4px 0 6px;">Where: ' + esc(fx.where) + '</div>' +
+                '<pre id="snip-' + idx + '" class="cmd">' + esc(fx.snippet) + '</pre>' +
+              '</div>'
             ).join('') + '</div>'
           : '<div class="tip" style="margin-top:10px;">All checked HTTP security headers and DNS SPF/DMARC records passed!</div>';
-        out.innerHTML = '<div class="box-inner"><h3>Audit Result — ' + esc(data.domain) + ' (HTTP ' + esc(data.http_status) + ' · ' + esc(data.stack || '') + ') · Score: ' + esc(data.score) + '/100</h3>' + rows + '</div>' + fixesHtml;
+
+        const autoFixHtml = (data.is_cloudflare && data.fixes && data.fixes.length > 0)
+          ? '<div class="box-inner" style="margin-top:12px; border-color:rgba(16,185,129,0.45);">' +
+              '<h3>⚡ 1-Click Auto-Apply Fix via Cloudflare API (' + esc(data.domain) + ')</h3>' +
+              '<div class="muted" style="margin-bottom:8px;">Paste a Cloudflare API Token with <strong>Zone → Transform Rules: Edit</strong> &amp; <strong>Zone → DNS: Edit</strong> (used once, never stored).</div>' +
+              '<div class="row" style="margin-bottom:8px;">' +
+                '<input id="cfApiToken" class="inp" type="password" placeholder="Paste Cloudflare API Token for ' + esc(data.domain) + '" />' +
+                '<a class="btn sec sm" href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Create Token ↗</a>' +
+              '</div>' +
+              '<div class="row">' +
+                '<button class="btn sm" type="button" data-cf-fix="all" data-cf-domain="' + esc(data.domain) + '">⚡ Auto-Fix Everything (Headers + SPF/DMARC)</button>' +
+                '<button class="btn sec sm" type="button" data-cf-fix="headers" data-cf-domain="' + esc(data.domain) + '">⚡ Apply 6 Headers Only</button>' +
+                '<button class="btn sec sm" type="button" data-cf-fix="dns" data-cf-domain="' + esc(data.domain) + '">⚡ Add SPF &amp; DMARC Only</button>' +
+              '</div>' +
+              '<div id="cfFixStatus" class="muted" style="margin-top:8px;"></div>' +
+            '</div>'
+          : '';
+
+        out.innerHTML = '<div class="box-inner"><h3>Audit Result — ' + esc(data.domain) + ' (HTTP ' + esc(data.http_status) + ' · ' + esc(data.stack || '') + ') · Score: ' + esc(data.score) + '/100</h3>' + rows + '</div>' + autoFixHtml + fixesHtml;
       } catch (e) {
         out.innerHTML = '<div class="notes" style="color:#F87171;">' + esc(e.message) + '</div>';
       } finally {
@@ -845,6 +1025,48 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
         btn.textContent = '🔍 Run Cloud Audit';
       }
     }
+
+    document.getElementById('webScanOut').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.copySnippet) {
+        const pre = document.getElementById(btn.dataset.copySnippet);
+        if (pre) {
+          try { await navigator.clipboard.writeText(pre.textContent); showToast('Copied to clipboard!'); } catch {}
+        }
+        return;
+      }
+      if (btn.dataset.cfFix) {
+        const token = (document.getElementById('cfApiToken')?.value || '').trim();
+        const statusEl = document.getElementById('cfFixStatus');
+        if (!token) {
+          statusEl.style.color = '#FBBF24';
+          statusEl.textContent = 'Paste your scoped Cloudflare API Token above first (click "Create Token ↗" if you need one).';
+          return;
+        }
+        btn.disabled = true;
+        statusEl.style.color = '#22D3EE';
+        statusEl.textContent = 'Applying fix on Cloudflare for ' + btn.dataset.cfDomain + '…';
+        try {
+          const res = await fetch('/api/webscan/autofix', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ domain: btn.dataset.cfDomain, cf_token: token, mode: btn.dataset.cfFix }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Auto-fix failed');
+          statusEl.style.color = '#34D399';
+          statusEl.textContent = '✓ Done! ' + (data.actions || []).join(' ') + ' Re-scanning in 3s…';
+          showToast('Cloudflare fixes applied! Re-scanning…');
+          setTimeout(() => runWebScan(), 3000);
+        } catch (e) {
+          statusEl.style.color = '#F87171';
+          statusEl.textContent = '✗ ' + e.message;
+        } finally {
+          btn.disabled = false;
+        }
+      }
+    });
 
     document.getElementById('fleetList').addEventListener('click', (ev) => {
       const btn = ev.target.closest('button');
@@ -1138,6 +1360,22 @@ export default {
         return jsonResponse(result);
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Scan failed" }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/webscan/autofix" && request.method === "POST") {
+      let body: { domain?: string; cf_token?: string; mode?: string; spf_value?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const mode = body.mode === "headers" ? "headers" : body.mode === "dns" ? "dns" : "all";
+      try {
+        const result = await applyCloudflareAutoFix(String(body.domain ?? ""), String(body.cf_token ?? ""), mode, body.spf_value);
+        return jsonResponse(result);
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Auto-fix failed" }, 400);
       }
     }
 
