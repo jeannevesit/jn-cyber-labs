@@ -24,6 +24,8 @@ interface ArtifactMeta {
   label: string;
   platform: string;
   notes: string;
+  tipLabel?: string;
+  tipCmd?: string;
 }
 
 interface StoredMeta {
@@ -40,6 +42,7 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     label: "JN AI — Windows x64 Portable Executable",
     platform: "Windows 10/11 (x64)",
     notes: "Double-click anywhere. Auto-elevates for system repairs & launches local UI.",
+    tipLabel: 'Windows SmartScreen: click "More info" → "Run anyway".',
   },
   "windows-arm64": {
     id: "windows-arm64",
@@ -48,6 +51,7 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     label: "JN AI — Windows ARM64 (UTM / Snapdragon)",
     platform: "Windows 11 ARM64",
     notes: "Native ARM64 Windows portable binary for Apple Silicon VMs & Snapdragon PCs.",
+    tipLabel: 'Windows SmartScreen: click "More info" → "Run anyway".',
   },
   "macos-arm64": {
     id: "macos-arm64",
@@ -56,6 +60,8 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     label: "JN AI.app — macOS Apple Silicon Bundle",
     platform: "macOS (Apple Silicon)",
     notes: "Unzip and double-click JN AI.app. Includes native Mach-O launcher and CLI binary.",
+    tipLabel: "macOS Gatekeeper: System Settings → Privacy & Security → Open Anyway, or run in Terminal:",
+    tipCmd: "xattr -dr com.apple.quarantine ~/Downloads/JN-AI-macOS",
   },
 };
 
@@ -212,11 +218,16 @@ async function renderVaultPage(kv: KVNamespace): Promise<Response> {
       const hashLine = stored?.sha256
         ? `<div class="hash">SHA-256: ${stored.sha256.slice(0, 16)}…</div>`
         : "";
+      const tipHtml = a.tipLabel
+        ? `<div class="tip"><div>${a.tipLabel}</div>${a.tipCmd ? `<pre class="cmd">${a.tipCmd}</pre>` : ""}</div>`
+        : "";
       const statusHtml = available
         ? `<div class="status ok">● Ready · ${formatBytes(stored?.sizeBytes ?? 0)}${stored?.uploaded ? ` · Updated ${stored.uploaded}` : ""}</div>
            ${hashLine}
+           ${tipHtml}
            <a class="dl" href="/download/${a.id}">⬇ Download ${a.filename}</a>`
         : `<div class="status pending">○ Pending upload</div>
+           ${tipHtml}
            <span class="dl disabled">Not uploaded yet</span>`;
       return `
       <div class="card">
@@ -263,6 +274,15 @@ async function renderVaultPage(kv: KVNamespace): Promise<Response> {
     .status.ok { color: #34D399; }
     .status.pending { color: #94A3B8; }
     .hash { font-family: ui-monospace, monospace; font-size: 11px; color: #64748B; }
+    .tip {
+      background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.22);
+      border-radius: 8px; padding: 9px 10px; font-size: 11.5px; color: #9FC5B1; line-height: 1.45;
+    }
+    .cmd {
+      margin-top: 6px; background: #020705; border: 1px solid rgba(34, 211, 238, 0.24);
+      border-radius: 6px; padding: 6px 8px; font-family: ui-monospace, monospace; font-size: 11px;
+      color: #22D3EE; overflow-x: auto; user-select: all;
+    }
     .dl {
       margin-top: auto; padding-top: 10px; text-align: center; text-decoration: none; background: #10B981;
       color: #02110A; font-weight: 800; padding: 10px 14px; border-radius: 8px; font-size: 13px;
