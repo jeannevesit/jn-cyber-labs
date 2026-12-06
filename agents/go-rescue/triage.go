@@ -160,7 +160,7 @@ func isElevated() bool {
 }
 
 // relaunchElevatedOnWindows triggers the official Windows UAC prompt once so all admin fixes work seamlessly.
-func relaunchElevatedOnWindows(port int, noBrowser bool) bool {
+func relaunchElevatedOnWindows(port int, noBrowser bool, cloudURL, cloudTok string) bool {
 	if runtime.GOOS != "windows" {
 		return false
 	}
@@ -172,6 +172,11 @@ func relaunchElevatedOnWindows(port int, noBrowser bool) bool {
 	argList := fmt.Sprintf("-port %d -elevated-attempt", port)
 	if noBrowser {
 		argList += " -no-browser"
+	}
+	if cloudURL != "" && cloudTok != "" {
+		safeURL := strings.ReplaceAll(cloudURL, "'", "")
+		safeTok := strings.ReplaceAll(cloudTok, "'", "")
+		argList += fmt.Sprintf(" -cloud-url %s -cloud-token %s", safeURL, safeTok)
 	}
 	psCmd := fmt.Sprintf("Start-Process -FilePath '%s' -ArgumentList '%s' -Verb RunAs", strings.ReplaceAll(exe, "'", "''"), argList)
 	rc, _, _ := runCmd(15*time.Second, ps, "-NoProfile", "-Command", psCmd)

@@ -267,6 +267,20 @@
       <button class="chip-btn active" id="btn-toggle-rain">Matrix Rain: ON</button>
     </div>
 
+    <div class="theme-box" style="margin-top:8px;">
+      <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700; display:flex; justify-content:space-between; align-items:center;">
+        <span>☁️ CLOUD FLEET</span>
+        <span id="cloud-dot" style="font-size:10px; color:var(--muted);">LOCAL</span>
+      </div>
+      <input id="cloud-url" type="text" value="https://jn-ai-portal.jncyberlabs.workers.dev" placeholder="Cloud Portal URL" style="padding:6px 8px; font-size:11px; width:100%;" />
+      <input id="cloud-token" type="password" placeholder="Paste Cloud Sync Key" style="padding:6px 8px; font-size:11px; width:100%;" />
+      <div class="theme-row">
+        <button class="chip-btn active" id="btn-cloud-connect" style="flex:1;">Connect Cloud</button>
+        <button class="chip-btn hidden" id="btn-cloud-disconnect" style="flex:1; color:var(--red); border-color:rgba(248,113,113,0.45);">Disconnect</button>
+      </div>
+      <div id="cloud-msg" style="font-size:10.5px; color:var(--muted); line-height:1.35;">Sync scans &amp; allow remote approved fixes from your portal.</div>
+    </div>
+
     <div style="margin-top:auto; font-family:ui-monospace,monospace; font-size:11px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px; line-height:1.6;">
       <div style="color:var(--text); font-weight:700; margin-bottom:2px;"><span class="pulse-dot"></span> NODE TELEMETRY</div>
       ADMIN: <span id="side-admin" style="color:var(--accent);">checking...</span><br/>
@@ -946,6 +960,80 @@
     });
     document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
 
+    function renderCloudStatus(c) {
+      if (!c) return;
+      const dot = document.getElementById("cloud-dot");
+      const msg = document.getElementById("cloud-msg");
+      const btnC = document.getElementById("btn-cloud-connect");
+      const btnD = document.getElementById("btn-cloud-disconnect");
+      if (c.connected) {
+        dot.textContent = "● LINKED";
+        dot.style.color = "var(--green)";
+        btnC.classList.add("hidden");
+        btnD.classList.remove("hidden");
+        msg.style.color = "var(--green)";
+        msg.textContent = `Connected · Remote jobs run: ${c.jobs_run || 0}` + (c.last_error ? ` (${c.last_error})` : "");
+      } else {
+        dot.textContent = "LOCAL";
+        dot.style.color = "var(--muted)";
+        btnC.classList.remove("hidden");
+        btnD.classList.add("hidden");
+        if (c.last_error) {
+          msg.style.color = "var(--red)";
+          msg.textContent = c.last_error;
+        }
+      }
+    }
+
+    async function doCloudConnect() {
+      const btnC = document.getElementById("btn-cloud-connect");
+      const msg = document.getElementById("cloud-msg");
+      const urlVal = document.getElementById("cloud-url").value.trim();
+      const tokVal = document.getElementById("cloud-token").value.trim();
+      if (!tokVal) {
+        msg.style.color = "var(--amber)";
+        msg.textContent = "Paste your Cloud Sync Key from the portal first.";
+        return;
+      }
+      btnC.disabled = true;
+      btnC.textContent = "Syncing...";
+      msg.style.color = "var(--accent)";
+      msg.textContent = "Scanning & verifying Cloud Sync Key...";
+      try {
+        const res = await fetch("/api/cloud/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: urlVal, token: tokVal }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          msg.style.color = "var(--red)";
+          msg.textContent = data.error || "Connection failed.";
+        } else {
+          renderCloudStatus(data.cloud);
+          pollState();
+        }
+      } catch (err) {
+        msg.style.color = "var(--red)";
+        msg.textContent = err?.message || "Network error.";
+      } finally {
+        btnC.disabled = false;
+        btnC.textContent = "Connect Cloud";
+      }
+    }
+
+    document.getElementById("btn-cloud-connect").addEventListener("click", doCloudConnect);
+    document.getElementById("cloud-token").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); doCloudConnect(); }
+    });
+    document.getElementById("btn-cloud-disconnect").addEventListener("click", async () => {
+      const res = await fetch("/api/cloud/disconnect", { method: "POST" });
+      const data = await res.json();
+      document.getElementById("cloud-msg").style.color = "var(--muted)";
+      document.getElementById("cloud-msg").textContent = "Disconnected from Cloud Portal.";
+      renderCloudStatus(data.cloud);
+    });
+
     async function pollState() {
       const r = await fetch("/api/state");
       if (!r.ok) return;
@@ -953,6 +1041,7 @@
       document.getElementById("side-admin").textContent = d.is_admin ? "ELEVATED" : "STANDARD";
       document.getElementById("side-admin").style.color = d.is_admin ? "var(--green)" : "var(--amber)";
       document.getElementById("side-net").textContent = d.online ? "ONLINE" : "OFFLINE";
+      if (d.cloud) renderCloudStatus(d.cloud);
       if (d.local_llm) {
         document.getElementById("llm-status").textContent = `● ${d.local_llm}`;
         document.getElementById("llm-status").style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--accent)";

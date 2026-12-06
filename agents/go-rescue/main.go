@@ -100,15 +100,27 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "Do not auto-open the web browser")
 	noElevate := flag.Bool("no-elevate", false, "Skip automatic Windows UAC Admin elevation")
 	elevatedAttempt := flag.Bool("elevated-attempt", false, "Internal flag preventing UAC loop")
+	cloudURLFlag := flag.String("cloud-url", defaultCloudPortalURL, "JN AI Cloud Portal URL")
+	cloudTokenFlag := flag.String("cloud-token", "", "JN AI Cloud Sync Key (auto-connects on startup)")
 	flag.Parse()
 
 	// Automatically trigger standard Windows UAC prompt so Admin fixes work out of the box!
 	if runtime.GOOS == "windows" && !*noElevate && !*elevatedAttempt && !isElevated() {
 		fmt.Println("[JN AI] Requesting Windows Administrator privileges (UAC)...")
-		if relaunchElevatedOnWindows(*port, *noBrowser) {
+		if relaunchElevatedOnWindows(*port, *noBrowser, *cloudURLFlag, *cloudTokenFlag) {
 			return
 		}
 		fmt.Println("[JN AI] Continuing in standard user mode.")
+	}
+
+	if strings.TrimSpace(*cloudTokenFlag) != "" {
+		go func() {
+			if _, err := connectCloud(*cloudURLFlag, *cloudTokenFlag); err != nil {
+				fmt.Printf("[JN AI Cloud] Auto-connect warning: %v\n", err)
+			} else {
+				fmt.Printf("[JN AI Cloud] Connected to %s (polling for approved remote fixes)\n", *cloudURLFlag)
+			}
+		}()
 	}
 
 	// Auto-start portable USB llama-server in the background (zero installation on target PC/Mac!)
@@ -142,7 +154,38 @@ func main() {
 			writeJSON(w, 405, map[string]string{"error": "POST required"})
 			return
 		}
-		writeJSON(w, 200, runFullTriage())
+		rep := runFullTriage()
+		syncReportToCloudAsync(rep)
+		writeJSON(w, 200, rep)
+	})
+
+	mux.HandleFunc("/api/cloud/connect", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		var req struct {
+			URL   string `json:"url"`
+			Token string `json:"token"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "Invalid JSON"})
+			return
+		}
+		st, err := connectCloud(req.URL, req.Token)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error(), "cloud": st})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "cloud": st})
+	})
+
+	mux.HandleFunc("/api/cloud/disconnect", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "cloud": disconnectCloud()})
 	})
 
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +198,7 @@ func main() {
 			"portable_llm": portableLLMInfo(),
 			"is_admin":     isElevated(),
 			"online":       checkInternetOnline(),
+			"cloud":        getCloudStatus(),
 		})
 	})
 

@@ -1,19 +1,23 @@
 /**
- * JN AI Private Download Portal — Cloudflare Worker + Workers KV Streaming.
+ * JN AI Cloud Command Center — Cloudflare Worker + Workers KV.
  *
- * Security controls:
- * - Constant-time password verification via SHA-256 + crypto.subtle.timingSafeEqual
- * - Stateless HMAC-SHA256 signed HttpOnly/Secure/SameSite=Strict session cookies
- * - Strict allowlist of downloadable artifact keys (zero path traversal)
- * - Streaming KV downloads (no response buffering in Worker memory on GET)
- * - Automatic SHA-256 integrity hash computed on authenticated admin upload
- * - Secrets stored solely in Cloudflare Worker Secrets (never hardcoded)
+ * Capabilities:
+ * 1. Password-protected portable downloads (JN-AI.exe, JN-AI-ARM64.exe, JN-AI-macOS.zip)
+ *    with streaming KV delivery and automatic SHA-256 checksums.
+ * 2. Cloud Fleet Dashboard + Pull-Based Remote Fix Queue:
+ *    - Agents authenticate with AGENT_SYNC_TOKEN (separate from PORTAL_PASSWORD)
+ *    - Agents upload TriageReport JSON and poll for operator-approved fixes
+ *    - Strict allowlist enforcement: only "rescan" or allowlisted action_ids from the host's scan
+ *    - Throttled heartbeat writes (every 3 min) to stay comfortably within Cloudflare Free KV limits
+ * 3. Online Defensive Web/Domain Scanner (HTTP security headers + DNS SPF/DMARC via DoH)
+ *    with strict SSRF protection against private/loopback/metadata addresses.
  */
 
 export interface Env {
   RELEASES_KV: KVNamespace;
   PORTAL_PASSWORD: string;
   SESSION_SECRET: string;
+  AGENT_SYNC_TOKEN?: string;
   ADMIN_UPLOAD_TOKEN?: string;
 }
 
@@ -34,6 +38,62 @@ interface StoredMeta {
   sha256?: string;
 }
 
+interface FleetJob {
+  id: string;
+  host: string;
+  kind: "rescan" | "remediate";
+  action_id?: string;
+  title: string;
+  status: "pending" | "completed" | "failed";
+  created_at: string;
+  finished_at?: string;
+  output?: string;
+  error_hint?: string;
+}
+
+interface FleetHostRecord {
+  host: string;
+  last_seen: string;
+  last_seen_ms: number;
+  report: {
+    hostname: string;
+    os: string;
+    arch: string;
+    is_admin: boolean;
+    health_score: number;
+    scanned_at: string;
+    cleanup?: { total_mb: number };
+    network?: { local_ip?: string; gateway?: string; lan_devices?: unknown[] };
+    findings?: Array<{
+      id: string;
+      category: string;
+      severity: string;
+      title: string;
+      description: string;
+      recommendation: string;
+      fix_action_id?: string;
+    }>;
+    outdated_apps?: Array<{ id: string; name: string; current: string; latest: string }>;
+    remediations?: Array<{
+      id: string;
+      category: string;
+      title: string;
+      description: string;
+      kind: string;
+      target?: string;
+      requires_admin: boolean;
+    }>;
+  };
+  history?: Array<{
+    action_id: string;
+    title: string;
+    success: boolean;
+    output: string;
+    error_hint?: string;
+    timestamp: string;
+  }>;
+}
+
 const ARTIFACTS: Record<string, ArtifactMeta> = {
   "windows-x64": {
     id: "windows-x64",
@@ -41,7 +101,7 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     filename: "JN-AI.exe",
     label: "JN AI — Windows x64 Portable Executable",
     platform: "Windows 10/11 (x64)",
-    notes: "Double-click anywhere. Auto-elevates for system repairs & launches local UI.",
+    notes: "Double-click anywhere. Auto-elevates for system repairs, Cloud Fleet sync & AI chat.",
     tipLabel: 'Windows SmartScreen: click "More info" → "Run anyway".',
   },
   "windows-arm64": {
@@ -59,14 +119,30 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     filename: "JN-AI-macOS.zip",
     label: "JN AI.app — macOS Apple Silicon Bundle",
     platform: "macOS (Apple Silicon)",
-    notes: "Unzip and double-click JN AI.app. Includes native Mach-O launcher and CLI binary.",
+    notes: "Unzip and double-click JN AI.app. Includes native Mach-O launcher, Cloud Sync & CLI binary.",
     tipLabel: "macOS Gatekeeper: System Settings → Privacy & Security → Open Anyway, or run in Terminal:",
     tipCmd: "xattr -dr com.apple.quarantine ~/Downloads/JN-AI-macOS",
   },
 };
 
 const COOKIE_NAME = "jn_ai_session";
-const SESSION_TTL_SEC = 8 * 60 * 60; // 8 hours
+const SESSION_TTL_SEC = 8 * 60 * 60;
+const HEARTBEAT_WRITE_INTERVAL_MS = 3 * 60 * 1000; // throttle KV heartbeat writes (max 1 per 3 min)
+const SAFE_HOST_RE = /^[A-Za-z0-9._-]{1,64}$/;
+
+function sanitizeHost(raw: string): string {
+  const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+  return SAFE_HOST_RE.test(cleaned) ? cleaned : "";
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string> {
   const hashBuf = await crypto.subtle.digest("SHA-256", data);
@@ -129,7 +205,14 @@ async function verifySessionCookie(request: Request, secret: string): Promise<bo
   return timingSafeStringEqual(providedSig, expectedSig);
 }
 
-function securityHeaders(contentType = "text/html; charset=utf-8"): Headers {
+async function verifyBearerToken(request: Request, expectedSecret?: string): Promise<boolean> {
+  if (!expectedSecret) return false;
+  const auth = request.headers.get("Authorization") ?? "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  return token.length > 0 && timingSafeStringEqual(token, expectedSecret);
+}
+
+function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineScript = false): Headers {
   const headers = new Headers();
   headers.set("Content-Type", contentType);
   headers.set("X-Content-Type-Options", "nosniff");
@@ -138,9 +221,18 @@ function securityHeaders(contentType = "text/html; charset=utf-8"): Headers {
   headers.set("Cache-Control", "no-store");
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none';",
+    allowInlineScript
+      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
+      : "default-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: securityHeaders("application/json; charset=utf-8"),
+  });
 }
 
 function formatBytes(bytes: number): string {
@@ -149,16 +241,136 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+function isBlockedTargetHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return true;
+  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+  if (!h.includes(".")) return true;
+  return false;
+}
+
+async function runOnlineWebScan(rawInput: string) {
+  let target = rawInput.trim();
+  if (!target) throw new Error("Please enter a domain or HTTPS URL.");
+  if (!/^https?:\/\//i.test(target)) target = `https://${target}`;
+
+  const parsed = new URL(target);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Only HTTP/HTTPS targets are supported.");
+  }
+  if (isBlockedTargetHost(parsed.hostname)) {
+    throw new Error("Private, local, or non-FQDN targets are blocked for safety.");
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  let res: Response;
+  try {
+    res = await fetch(parsed.toString(), {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { "User-Agent": "JNCyberLabs-WebAudit/1.0 (Passive Header Check)" },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  // Consume/cancel body immediately — we only inspect headers
+  try {
+    await res.body?.cancel();
+  } catch {
+    // ignore
+  }
+
+  const finalUrl = new URL(res.url || parsed.toString());
+  const h = res.headers;
+  const checks: Array<{ name: string; status: "pass" | "warn" | "fail"; detail: string }> = [];
+  let score = 100;
+
+  if (finalUrl.protocol === "https:") {
+    checks.push({ name: "HTTPS Transport", status: "pass", detail: `Served over HTTPS (${finalUrl.hostname})` });
+  } else {
+    score -= 25;
+    checks.push({ name: "HTTPS Transport", status: "fail", detail: "Final response is unencrypted HTTP." });
+  }
+
+  const requiredHeaders: Array<[string, number, string]> = [
+    ["strict-transport-security", 15, "Enforces HTTPS in browsers (HSTS)."],
+    ["content-security-policy", 15, "Mitigates XSS and unauthorized script injection (CSP)."],
+    ["x-content-type-options", 10, "Prevents MIME-type sniffing (nosniff)."],
+    ["x-frame-options", 10, "Prevents clickjacking framing (DENY / SAMEORIGIN)."],
+    ["referrer-policy", 5, "Controls referrer leakage across origins."],
+    ["permissions-policy", 5, "Restricts sensitive browser APIs (camera, mic, geo)."],
+  ];
+
+  for (const [headerName, penalty, desc] of requiredHeaders) {
+    const val = h.get(headerName);
+    if (val) {
+      checks.push({ name: headerName, status: "pass", detail: val.slice(0, 120) });
+    } else {
+      score -= penalty;
+      checks.push({ name: headerName, status: penalty >= 15 ? "fail" : "warn", detail: `Missing — ${desc}` });
+    }
+  }
+
+  const poweredBy = h.get("x-powered-by");
+  if (poweredBy) {
+    score -= 5;
+    checks.push({ name: "X-Powered-By Leakage", status: "warn", detail: `Exposes backend stack: ${poweredBy}` });
+  }
+
+  // Passive DNS SPF & DMARC check via Cloudflare DoH
+  const domain = finalUrl.hostname.replace(/^www\./i, "");
+  const queryTxt = async (name: string): Promise<string[]> => {
+    try {
+      const doh = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`, {
+        headers: { Accept: "application/dns-json" },
+      });
+      if (!doh.ok) return [];
+      const data = (await doh.json()) as { Answer?: Array<{ data?: string }> };
+      return (data.Answer ?? []).map((a) => String(a.data ?? "").replace(/^"|"$/g, ""));
+    } catch {
+      return [];
+    }
+  };
+
+  const [rootTxt, dmarcTxt] = await Promise.all([queryTxt(domain), queryTxt(`_dmarc.${domain}`)]);
+  const spf = rootTxt.find((t) => t.toLowerCase().includes("v=spf1"));
+  const dmarc = dmarcTxt.find((t) => t.toLowerCase().includes("v=dmarc1"));
+
+  if (spf) {
+    checks.push({ name: "DNS SPF Record", status: "pass", detail: spf.slice(0, 120) });
+  } else {
+    score -= 5;
+    checks.push({ name: "DNS SPF Record", status: "warn", detail: `No SPF TXT record found on ${domain}.` });
+  }
+
+  if (dmarc) {
+    checks.push({ name: "DNS DMARC Policy", status: "pass", detail: dmarc.slice(0, 120) });
+  } else {
+    score -= 5;
+    checks.push({ name: "DNS DMARC Policy", status: "warn", detail: `No _dmarc.${domain} policy found.` });
+  }
+
+  return {
+    target: finalUrl.toString(),
+    domain,
+    http_status: res.status,
+    score: Math.max(0, Math.min(100, score)),
+    scanned_at: new Date().toISOString(),
+    checks,
+  };
+}
+
 function renderLoginPage(errorMessage = ""): Response {
-  const errHtml = errorMessage
-    ? `<div class="err">${errorMessage.replace(/</g, "&lt;")}</div>`
-    : "";
+  const errHtml = errorMessage ? `<div class="err">${escapeHtml(errorMessage)}</div>` : "";
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Private Access Portal</title>
+  <title>JN AI — Private Command Portal</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -193,42 +405,40 @@ function renderLoginPage(errorMessage = ""): Response {
 <body>
   <form class="box" method="POST" action="/login">
     <div class="kicker">// JN CYBER LABS · RESTRICTED</div>
-    <h1>JN AI Portal</h1>
-    <p>Private distribution vault for authorized JN AI portable agents. Enter your access password to continue.</p>
+    <h1>JN AI Command Portal</h1>
+    <p>Private distribution vault, Cloud Fleet remote remediation console, and web security auditor. Enter your access password to continue.</p>
     ${errHtml}
     <input type="password" name="password" placeholder="Access password" required autofocus />
-    <button type="submit">Unlock Downloads</button>
+    <button type="submit">Unlock Command Center</button>
   </form>
 </body>
 </html>`;
   return new Response(html, { status: errorMessage ? 401 : 200, headers: securityHeaders() });
 }
 
-async function renderVaultPage(kv: KVNamespace): Promise<Response> {
-  const listed = await kv.list();
+async function renderCommandCenterPage(env: Env, origin: string): Promise<Response> {
+  const listed = await env.RELEASES_KV.list();
   const metaMap = new Map<string, StoredMeta>();
   for (const entry of listed.keys) {
-    metaMap.set(entry.name, (entry.metadata as StoredMeta | undefined) ?? {});
+    if (!entry.name.startsWith("fleet:")) {
+      metaMap.set(entry.name, (entry.metadata as StoredMeta | undefined) ?? {});
+    }
   }
 
   const cards = Object.values(ARTIFACTS)
     .map((a) => {
       const stored = metaMap.get(a.key);
       const available = metaMap.has(a.key);
-      const hashLine = stored?.sha256
-        ? `<div class="hash">SHA-256: ${stored.sha256.slice(0, 16)}…</div>`
-        : "";
+      const hashLine = stored?.sha256 ? `<div class="hash">SHA-256: ${stored.sha256.slice(0, 16)}…</div>` : "";
       const tipHtml = a.tipLabel
-        ? `<div class="tip"><div>${a.tipLabel}</div>${a.tipCmd ? `<pre class="cmd">${a.tipCmd}</pre>` : ""}</div>`
+        ? `<div class="tip"><div>${escapeHtml(a.tipLabel)}</div>${a.tipCmd ? `<pre class="cmd">${escapeHtml(a.tipCmd)}</pre>` : ""}</div>`
         : "";
       const statusHtml = available
         ? `<div class="status ok">● Ready · ${formatBytes(stored?.sizeBytes ?? 0)}${stored?.uploaded ? ` · Updated ${stored.uploaded}` : ""}</div>
            ${hashLine}
            ${tipHtml}
            <a class="dl" href="/download/${a.id}">⬇ Download ${a.filename}</a>`
-        : `<div class="status pending">○ Pending upload</div>
-           ${tipHtml}
-           <span class="dl disabled">Not uploaded yet</span>`;
+        : `<div class="status pending">○ Pending upload</div>${tipHtml}<span class="dl disabled">Not uploaded yet</span>`;
       return `
       <div class="card">
         <div class="plat">${a.platform}</div>
@@ -240,31 +450,42 @@ async function renderVaultPage(kv: KVNamespace): Promise<Response> {
     })
     .join("");
 
+  const syncTokenEscaped = escapeHtml(env.AGENT_SYNC_TOKEN ?? "");
+  const originEscaped = escapeHtml(origin);
+
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Authorized Downloads</title>
+  <title>JN AI — Cloud Command Center</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
       background: radial-gradient(circle at top, #071912 0%, #020705 65%);
-      color: #DCECE4; min-height: 100vh; padding: 36px 24px;
+      color: #DCECE4; min-height: 100vh; padding: 28px 20px 60px;
     }
-    .wrap { max-width: 960px; margin: 0 auto; }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
     .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #10B981; letter-spacing: 1px; }
     h1 { font-size: 24px; margin-top: 4px; }
     .logout {
       background: transparent; color: #F87171; border: 1px solid rgba(248,113,113,0.4);
       padding: 8px 13px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 12.5px;
     }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(275px, 1fr)); gap: 16px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; border-bottom: 1px solid rgba(16,185,129,0.2); padding-bottom: 12px; }
+    .tab {
+      background: rgba(7, 19, 14, 0.85); color: #8AB09B; border: 1px solid rgba(16,185,129,0.25);
+      padding: 9px 16px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 13px;
+    }
+    .tab.active { background: #10B981; color: #02110A; border-color: #10B981; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
     .card {
-      background: rgba(7, 19, 14, 0.88); border: 1px solid rgba(16, 185, 129, 0.3);
-      border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 9px;
+      background: rgba(7, 19, 14, 0.9); border: 1px solid rgba(16, 185, 129, 0.28);
+      border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 9px;
     }
     .plat { font-family: ui-monospace, monospace; font-size: 11px; color: #10B981; text-transform: uppercase; }
     .title { font-size: 15px; font-weight: 700; }
@@ -280,32 +501,295 @@ async function renderVaultPage(kv: KVNamespace): Promise<Response> {
     }
     .cmd {
       margin-top: 6px; background: #020705; border: 1px solid rgba(34, 211, 238, 0.24);
-      border-radius: 6px; padding: 6px 8px; font-family: ui-monospace, monospace; font-size: 11px;
-      color: #22D3EE; overflow-x: auto; user-select: all;
+      border-radius: 6px; padding: 7px 9px; font-family: ui-monospace, monospace; font-size: 11px;
+      color: #22D3EE; overflow-x: auto; user-select: all; white-space: pre-wrap; word-break: break-all;
     }
-    .dl {
-      margin-top: auto; padding-top: 10px; text-align: center; text-decoration: none; background: #10B981;
+    .dl, .btn {
+      margin-top: auto; text-align: center; text-decoration: none; background: #10B981;
       color: #02110A; font-weight: 800; padding: 10px 14px; border-radius: 8px; font-size: 13px;
+      border: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     }
-    .dl.disabled {
-      background: rgba(148, 163, 184, 0.14); color: #94A3B8; cursor: not-allowed;
+    .btn.sec { background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16,185,129,0.35); margin-top: 0; }
+    .btn.danger { background: rgba(248, 113, 113, 0.12); color: #F87171; border: 1px solid rgba(248,113,113,0.35); margin-top: 0; }
+    .btn.sm { padding: 6px 10px; font-size: 12px; }
+    .dl.disabled { background: rgba(148, 163, 184, 0.14); color: #94A3B8; cursor: not-allowed; }
+    .enroll { margin-bottom: 18px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .inp {
+      flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(16,185,129,0.3);
+      background: #020705; color: #DCECE4; font-family: ui-monospace, monospace; font-size: 12.5px;
     }
+    .host-card { margin-bottom: 16px; }
+    .host-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-family: ui-monospace, monospace;
+      font-size: 11px; font-weight: 700;
+    }
+    .pill.online { background: rgba(16,185,129,0.2); color: #34D399; border: 1px solid rgba(16,185,129,0.45); }
+    .pill.idle { background: rgba(148,163,184,0.16); color: #94A3B8; border: 1px solid rgba(148,163,184,0.3); }
+    .pill.crit { background: rgba(248,113,113,0.18); color: #F87171; }
+    .pill.high { background: rgba(251,146,60,0.18); color: #FB923C; }
+    .pill.med { background: rgba(250,204,21,0.16); color: #FACC15; }
+    .pill.low { background: rgba(34,211,238,0.16); color: #22D3EE; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 10px 0; }
+    .kpi { background: #020705; border: 1px solid rgba(16,185,129,0.2); border-radius: 8px; padding: 10px; }
+    .kpi .lbl { font-size: 11px; color: #769B88; }
+    .kpi .val { font-size: 18px; font-weight: 800; color: #10B981; margin-top: 2px; }
+    .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+    .box-inner { background: #020705; border: 1px solid rgba(16,185,129,0.18); border-radius: 9px; padding: 12px; }
+    .box-inner h3 { font-size: 12.5px; color: #10B981; font-family: ui-monospace, monospace; margin-bottom: 8px; text-transform: uppercase; }
+    .item { padding: 8px 0; border-bottom: 1px solid rgba(16,185,129,0.12); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; font-size: 12.5px; }
+    .item:last-child { border-bottom: none; }
+    .muted { color: #769B88; font-size: 11.5px; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #062116; border: 1px solid #10B981;
+      color: #DCECE4; padding: 10px 14px; border-radius: 9px; font-size: 12.5px; display: none; z-index: 99;
+    }
+    .check-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(16,185,129,0.12); font-size: 12.5px; }
+    .check-row:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="top">
       <div>
-        <div class="kicker">// JN CYBER LABS · AUTHENTICATED SESSION</div>
-        <h1>JN AI — Portable Downloads</h1>
+        <div class="kicker">// JN CYBER LABS · CLOUD COMMAND CENTER</div>
+        <h1>JN AI — Fleet, Remote Fixes &amp; Vault</h1>
       </div>
       <form method="POST" action="/logout"><button class="logout" type="submit">Lock &amp; Sign Out</button></form>
     </div>
-    <div class="grid">${cards}</div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="fleet">☁️ Cloud Fleet &amp; Remote Fixes</button>
+      <button class="tab" data-tab="downloads">⬇ Portable Downloads</button>
+      <button class="tab" data-tab="webscan">🌐 Online Web Scanner</button>
+    </div>
+
+    <section id="tab-fleet" class="panel active">
+      <div class="card enroll">
+        <div class="plat">Connect a Machine (Pull-Based Zero-Trust Sync)</div>
+        <div class="notes">Open <code>JN-AI.exe</code> or <code>JN AI.app</code> on any authorized Windows/Mac machine, paste your Cloud Sync Key in the <strong>☁️ Cloud Sync</strong> sidebar box, and click <strong>Connect</strong>. No open ports or VPN needed — fixes run strictly from the local allowlist.</div>
+        <div class="row">
+          <input id="syncUrl" class="inp" type="text" readonly value="${originEscaped}" />
+          <input id="syncToken" class="inp" type="password" readonly value="${syncTokenEscaped}" placeholder="AGENT_SYNC_TOKEN not set" />
+          <button class="btn sec sm" type="button" onclick="toggleToken()">👁 Show</button>
+          <button class="btn sm" type="button" onclick="copyText('syncToken', 'Sync Key copied!')">📋 Copy Key</button>
+          <button class="btn sec sm" type="button" onclick="refreshFleet()">↻ Refresh Fleet</button>
+        </div>
+        <div class="tip">
+          <div>Optional 1-line CLI launch (auto-connects &amp; runs initial scan):</div>
+          <pre id="cliCmd" class="cmd">JN-AI.exe -cloud-url ${originEscaped} -cloud-token &lt;YOUR_SYNC_KEY&gt;</pre>
+        </div>
+      </div>
+
+      <div id="fleetList"><div class="card"><div class="notes">Loading connected machines…</div></div></div>
+    </section>
+
+    <section id="tab-downloads" class="panel">
+      <div class="grid">${cards}</div>
+    </section>
+
+    <section id="tab-webscan" class="panel">
+      <div class="card">
+        <div class="plat">100% Cloud Passive Security Auditor (Zero Agent Required)</div>
+        <div class="title">Audit Authorized Domain — HTTP Security Headers, HTTPS &amp; DNS SPF/DMARC</div>
+        <div class="notes">Checks live response headers (HSTS, CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy) and email spoofing defenses (SPF &amp; DMARC via Cloudflare DoH).</div>
+        <div class="row" style="margin-top:6px;">
+          <input id="webTarget" class="inp" type="text" placeholder="e.g. jn-ai-portal.jncyberlabs.workers.dev or yoursite.com" />
+          <button class="btn" type="button" id="webScanBtn" onclick="runWebScan()">🔍 Run Cloud Audit</button>
+        </div>
+        <div id="webScanOut" style="margin-top:12px;"></div>
+      </div>
+    </section>
   </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tabs.forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(window._toastT);
+      window._toastT = setTimeout(() => { t.style.display = 'none'; }, 3200);
+    }
+
+    function toggleToken() {
+      const el = document.getElementById('syncToken');
+      el.type = el.type === 'password' ? 'text' : 'password';
+    }
+
+    async function copyText(id, msg) {
+      const el = document.getElementById(id);
+      try {
+        await navigator.clipboard.writeText(el.value);
+        showToast(msg);
+      } catch {
+        el.type = 'text';
+        el.select();
+        document.execCommand('copy');
+        showToast(msg);
+      }
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function sevClass(sev) {
+      const s = String(sev || '').toLowerCase();
+      if (s === 'critical') return 'crit';
+      if (s === 'high') return 'high';
+      if (s === 'medium') return 'med';
+      return 'low';
+    }
+
+    async function queueJob(host, kind, actionId, title) {
+      try {
+        const res = await fetch('/api/fleet/queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ host, kind, action_id: actionId || '', title: title || '' }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to queue job');
+        showToast('Queued "' + (title || kind) + '" for ' + host + '. Waiting for agent pull…');
+        refreshFleet();
+      } catch (e) {
+        showToast('Error: ' + e.message);
+      }
+    }
+
+    async function removeHost(host) {
+      if (!confirm('Remove ' + host + ' from the Cloud Fleet dashboard?')) return;
+      const res = await fetch('/api/fleet/host?host=' + encodeURIComponent(host), { method: 'DELETE' });
+      if (res.ok) {
+        showToast('Removed ' + host);
+        refreshFleet();
+      }
+    }
+
+    async function refreshFleet() {
+      const container = document.getElementById('fleetList');
+      try {
+        const res = await fetch('/api/fleet');
+        if (!res.ok) throw new Error('Could not load fleet');
+        const data = await res.json();
+        const hosts = data.hosts || [];
+        if (hosts.length === 0) {
+          container.innerHTML = '<div class="card"><div class="title">No machines synced yet</div><div class="notes">Download <strong>JN AI</strong> from the Downloads tab, open it on a Windows PC or Mac, and paste your Cloud Sync Key in the sidebar to see live health metrics and trigger approved remote fixes here.</div></div>';
+          return;
+        }
+        container.innerHTML = hosts.map((item) => {
+          const r = item.report || {};
+          const jobs = item.jobs || [];
+          const ageMs = Date.now() - (item.last_seen_ms || 0);
+          const isOnline = ageMs < 4 * 60 * 1000;
+          const findings = r.findings || [];
+          const rems = r.remediations || [];
+          const outdated = r.outdated_apps || [];
+          const junkMb = (r.cleanup && typeof r.cleanup.total_mb === 'number') ? r.cleanup.total_mb.toFixed(1) : '0.0';
+
+          const findingsHtml = findings.length === 0
+            ? '<div class="muted">No security findings detected.</div>'
+            : findings.slice(0, 12).map((f) =>
+                '<div class="item"><div><span class="pill ' + sevClass(f.severity) + '">' + esc(f.severity).toUpperCase() + '</span> <strong>' + esc(f.title) + '</strong><div class="muted">' + esc(f.description) + '</div></div></div>'
+              ).join('');
+
+          const remsHtml = rems.length === 0
+            ? '<div class="muted">No automated remediation actions available.</div>'
+            : rems.map((a) =>
+                '<div class="item"><div><strong>' + esc(a.title) + '</strong> <span class="muted">(' + esc(a.category) + (a.requires_admin ? ' · Admin' : '') + ')</span><div class="muted">' + esc(a.description) + '</div></div><button class="btn sm" type="button" data-q-host="' + esc(item.host) + '" data-q-kind="remediate" data-q-action="' + esc(a.id) + '" data-q-title="' + esc(a.title) + '">⚡ Fix</button></div>'
+              ).join('');
+
+          const jobsHtml = jobs.length === 0
+            ? '<div class="muted">No remote jobs queued yet.</div>'
+            : jobs.slice(0, 10).map((j) => {
+                const stColor = j.status === 'completed' ? 'online' : j.status === 'failed' ? 'crit' : 'med';
+                return '<div class="item"><div><span class="pill ' + stColor + '">' + esc(j.status).toUpperCase() + '</span> <strong>' + esc(j.title) + '</strong><div class="muted">' + esc(j.created_at) + (j.output ? ' — ' + esc(j.output).slice(0, 200) : '') + '</div></div></div>';
+              }).join('');
+
+          return '<div class="card host-card">' +
+            '<div class="host-head">' +
+              '<div><span class="pill ' + (isOnline ? 'online' : 'idle') + '">' + (isOnline ? '● ONLINE' : '○ IDLE') + '</span> <strong style="font-size:17px;margin-left:6px;">' + esc(item.host) + '</strong> <span class="muted">' + esc(r.os) + '/' + esc(r.arch) + ' · Admin: ' + (r.is_admin ? 'YES' : 'NO') + ' · Last seen: ' + esc(item.last_seen) + '</span></div>' +
+              '<div class="row">' +
+                '<button class="btn sec sm" type="button" data-q-host="' + esc(item.host) + '" data-q-kind="rescan" data-q-action="" data-q-title="Remote Full Scan">↻ Queue Scan</button>' +
+                '<button class="btn danger sm" type="button" data-rm-host="' + esc(item.host) + '">🗑 Remove</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="kpis">' +
+              '<div class="kpi"><div class="lbl">Health Score</div><div class="val">' + esc(r.health_score ?? '-') + ' / 100</div></div>' +
+              '<div class="kpi"><div class="lbl">Findings</div><div class="val">' + findings.length + '</div></div>' +
+              '<div class="kpi"><div class="lbl">Outdated Apps</div><div class="val">' + outdated.length + '</div></div>' +
+              '<div class="kpi"><div class="lbl">Junk Recoverable</div><div class="val">' + junkMb + ' MB</div></div>' +
+            '</div>' +
+            '<div class="sub-grid">' +
+              '<div class="box-inner"><h3>Security Findings</h3>' + findingsHtml + '</div>' +
+              '<div class="box-inner"><h3>Approved Remote Fixes (Allowlist)</h3>' + remsHtml + '</div>' +
+            '</div>' +
+            '<div class="box-inner" style="margin-top:10px;"><h3>Remote Job Queue &amp; Audit Log</h3>' + jobsHtml + '</div>' +
+          '</div>';
+        }).join('');
+      } catch (e) {
+        container.innerHTML = '<div class="card"><div class="notes">Error loading fleet: ' + esc(e.message) + '</div></div>';
+      }
+    }
+
+    async function runWebScan() {
+      const target = document.getElementById('webTarget').value.trim();
+      const out = document.getElementById('webScanOut');
+      const btn = document.getElementById('webScanBtn');
+      if (!target) return;
+      btn.disabled = true;
+      btn.textContent = 'Scanning…';
+      out.innerHTML = '<div class="notes">Inspecting TLS, HTTP security headers, SPF &amp; DMARC…</div>';
+      try {
+        const res = await fetch('/api/webscan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ target }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Audit failed');
+        const rows = (data.checks || []).map((c) => {
+          const cls = c.status === 'pass' ? 'online' : c.status === 'warn' ? 'med' : 'crit';
+          return '<div class="check-row"><div><strong>' + esc(c.name) + '</strong><div class="muted">' + esc(c.detail) + '</div></div><span class="pill ' + cls + '">' + esc(c.status).toUpperCase() + '</span></div>';
+        }).join('');
+        out.innerHTML = '<div class="box-inner"><h3>Audit Result — ' + esc(data.domain) + ' (HTTP ' + esc(data.http_status) + ') · Score: ' + esc(data.score) + '/100</h3>' + rows + '</div>';
+      } catch (e) {
+        out.innerHTML = '<div class="notes" style="color:#F87171;">' + esc(e.message) + '</div>';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔍 Run Cloud Audit';
+      }
+    }
+
+    document.getElementById('fleetList').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      if (btn.dataset.qHost) {
+        queueJob(btn.dataset.qHost, btn.dataset.qKind, btn.dataset.qAction, btn.dataset.qTitle);
+      } else if (btn.dataset.rmHost) {
+        removeHost(btn.dataset.rmHost);
+      }
+    });
+
+    refreshFleet();
+    setInterval(refreshFleet, 12000);
+  </script>
 </body>
 </html>`;
-  return new Response(html, { status: 200, headers: securityHeaders() });
+  return new Response(html, { status: 200, headers: securityHeaders("text/html; charset=utf-8", true) });
 }
 
 export default {
@@ -313,51 +797,123 @@ export default {
     const url = new URL(request.url);
     const isHttps = url.protocol === "https:";
 
-    // Authenticated admin upload endpoint (requires ADMIN_UPLOAD_TOKEN secret).
+    // 1. Authenticated Admin Binary Upload (only active when ADMIN_UPLOAD_TOKEN is configured)
     if (url.pathname.startsWith("/admin/upload/") && request.method === "PUT") {
       if (!env.ADMIN_UPLOAD_TOKEN) {
-        return new Response("Admin upload disabled.", {
-          status: 403,
-          headers: securityHeaders("text/plain; charset=utf-8"),
-        });
+        return new Response("Admin upload disabled.", { status: 403, headers: securityHeaders("text/plain; charset=utf-8") });
       }
-      const auth = request.headers.get("Authorization") ?? "";
-      const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-      const ok = token.length > 0 && (await timingSafeStringEqual(token, env.ADMIN_UPLOAD_TOKEN));
-      if (!ok) {
+      if (!(await verifyBearerToken(request, env.ADMIN_UPLOAD_TOKEN))) {
         console.warn(JSON.stringify({ event: "admin_upload_denied" }));
-        return new Response("Unauthorized.", {
-          status: 401,
-          headers: securityHeaders("text/plain; charset=utf-8"),
-        });
+        return new Response("Unauthorized.", { status: 401, headers: securityHeaders("text/plain; charset=utf-8") });
       }
       const id = url.pathname.slice("/admin/upload/".length);
       const meta = ARTIFACTS[id];
       if (!meta) {
-        return new Response("Unknown artifact id.", {
-          status: 404,
-          headers: securityHeaders("text/plain; charset=utf-8"),
-        });
+        return new Response("Unknown artifact id.", { status: 404, headers: securityHeaders("text/plain; charset=utf-8") });
       }
       const body = await request.arrayBuffer();
       if (body.byteLength === 0 || body.byteLength > 25 * 1024 * 1024) {
-        return new Response("Artifact must be between 1 byte and 25 MiB.", {
-          status: 413,
-          headers: securityHeaders("text/plain; charset=utf-8"),
-        });
+        return new Response("Artifact must be between 1 byte and 25 MiB.", { status: 413, headers: securityHeaders("text/plain; charset=utf-8") });
       }
       const sha256 = await sha256Hex(body);
       const uploaded = new Date().toISOString().slice(0, 10);
-      await env.RELEASES_KV.put(meta.key, body, {
-        metadata: { sizeBytes: body.byteLength, uploaded, sha256 },
-      });
+      await env.RELEASES_KV.put(meta.key, body, { metadata: { sizeBytes: body.byteLength, uploaded, sha256 } });
       console.log(JSON.stringify({ event: "artifact_uploaded", artifact: meta.id, sizeBytes: body.byteLength }));
-      return new Response(JSON.stringify({ ok: true, id: meta.id, key: meta.key, sizeBytes: body.byteLength, sha256, uploaded }), {
-        status: 200,
-        headers: securityHeaders("application/json; charset=utf-8"),
-      });
+      return jsonResponse({ ok: true, id: meta.id, key: meta.key, sizeBytes: body.byteLength, sha256, uploaded });
     }
 
+    // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Bearer AGENT_SYNC_TOKEN)
+    if (url.pathname.startsWith("/api/agent/")) {
+      if (!(await verifyBearerToken(request, env.AGENT_SYNC_TOKEN))) {
+        console.warn(JSON.stringify({ event: "agent_auth_denied", path: url.pathname }));
+        return jsonResponse({ error: "Invalid or missing AGENT_SYNC_TOKEN" }, 401);
+      }
+
+      if (url.pathname === "/api/agent/report" && request.method === "POST") {
+        let payload: { report?: FleetHostRecord["report"]; history?: FleetHostRecord["history"] };
+        try {
+          payload = (await request.json()) as { report?: FleetHostRecord["report"]; history?: FleetHostRecord["history"] };
+        } catch {
+          return jsonResponse({ error: "Invalid JSON payload" }, 400);
+        }
+        const host = sanitizeHost(payload.report?.hostname ?? "");
+        if (!host || !payload.report) {
+          return jsonResponse({ error: "Valid report.hostname required" }, 400);
+        }
+        const now = new Date();
+        const record: FleetHostRecord = {
+          host,
+          last_seen: now.toISOString(),
+          last_seen_ms: now.getTime(),
+          report: payload.report,
+          history: (payload.history ?? []).slice(-25),
+        };
+        await env.RELEASES_KV.put(`fleet:host:${host}`, JSON.stringify(record), {
+          metadata: { host, last_seen: record.last_seen, score: payload.report.health_score ?? 0 },
+        });
+        console.log(JSON.stringify({ event: "agent_report_synced", host, score: payload.report.health_score }));
+        return jsonResponse({ ok: true, host, last_seen: record.last_seen });
+      }
+
+      if (url.pathname === "/api/agent/jobs" && request.method === "GET") {
+        const host = sanitizeHost(url.searchParams.get("host") ?? "");
+        if (!host) return jsonResponse({ error: "Valid host query param required" }, 400);
+
+        // Throttled heartbeat update (writes KV at most once every 3 minutes)
+        const hostKey = `fleet:host:${host}`;
+        const hostRaw = await env.RELEASES_KV.get(hostKey);
+        if (hostRaw) {
+          try {
+            const rec = JSON.parse(hostRaw) as FleetHostRecord;
+            if (Date.now() - (rec.last_seen_ms ?? 0) >= HEARTBEAT_WRITE_INTERVAL_MS) {
+              rec.last_seen = new Date().toISOString();
+              rec.last_seen_ms = Date.now();
+              await env.RELEASES_KV.put(hostKey, JSON.stringify(rec), {
+                metadata: { host, last_seen: rec.last_seen, score: rec.report?.health_score ?? 0 },
+              });
+            }
+          } catch {
+            // ignore malformed record
+          }
+        }
+
+        const jobsRaw = await env.RELEASES_KV.get(`fleet:jobs:${host}`);
+        const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
+        const pending = allJobs.filter((j) => j.status === "pending");
+        return jsonResponse({ host, jobs: pending });
+      }
+
+      if (url.pathname === "/api/agent/job-result" && request.method === "POST") {
+        let body: { host?: string; job_id?: string; success?: boolean; output?: string; error_hint?: string };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return jsonResponse({ error: "Invalid JSON" }, 400);
+        }
+        const host = sanitizeHost(body.host ?? "");
+        const jobId = String(body.job_id ?? "").trim();
+        if (!host || !jobId) return jsonResponse({ error: "host and job_id required" }, 400);
+
+        const jobsKey = `fleet:jobs:${host}`;
+        const jobsRaw = await env.RELEASES_KV.get(jobsKey);
+        const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
+        const target = allJobs.find((j) => j.id === jobId);
+        if (!target) return jsonResponse({ error: "Job not found" }, 404);
+
+        target.status = body.success ? "completed" : "failed";
+        target.finished_at = new Date().toISOString();
+        target.output = String(body.output ?? "").slice(0, 4000);
+        if (body.error_hint) target.error_hint = String(body.error_hint).slice(0, 500);
+
+        await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)));
+        console.log(JSON.stringify({ event: "agent_job_finished", host, job_id: jobId, status: target.status }));
+        return jsonResponse({ ok: true, job: target });
+      }
+
+      return jsonResponse({ error: "Not found" }, 404);
+    }
+
+    // 3. Operator Portal Authentication (PORTAL_PASSWORD + signed cookie)
     if (!env.PORTAL_PASSWORD || !env.SESSION_SECRET) {
       console.error(JSON.stringify({ event: "misconfigured_secrets" }));
       return new Response("Portal password is being configured. Please check back shortly.", {
@@ -374,8 +930,7 @@ export default {
         return renderLoginPage("Invalid form submission.");
       }
       const provided = String(form.get("password") ?? "");
-      const ok = await timingSafeStringEqual(provided, env.PORTAL_PASSWORD);
-      if (!ok) {
+      if (!(await timingSafeStringEqual(provided, env.PORTAL_PASSWORD))) {
         console.warn(JSON.stringify({ event: "login_failed", ip: request.headers.get("CF-Connecting-IP") }));
         return renderLoginPage("Invalid password.");
       }
@@ -383,10 +938,7 @@ export default {
       const token = await signSessionToken(env.SESSION_SECRET, exp);
       const cookie = `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SEC}`;
       console.log(JSON.stringify({ event: "login_success" }));
-      return new Response(null, {
-        status: 303,
-        headers: { Location: "/", "Set-Cookie": cookie },
-      });
+      return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": cookie } });
     }
 
     if (url.pathname === "/logout" && request.method === "POST") {
@@ -401,17 +953,105 @@ export default {
 
     const authenticated = await verifySessionCookie(request, env.SESSION_SECRET);
     if (!authenticated) {
-      if (url.pathname.startsWith("/download/")) {
-        return new Response("Authentication required.", {
-          status: 401,
-          headers: securityHeaders("text/plain; charset=utf-8"),
-        });
+      if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/api/")) {
+        return jsonResponse({ error: "Authentication required" }, 401);
       }
       return renderLoginPage();
     }
 
+    // 4. Operator Dashboard & API Routes
     if (url.pathname === "/" && request.method === "GET") {
-      return renderVaultPage(env.RELEASES_KV);
+      return renderCommandCenterPage(env, url.origin);
+    }
+
+    if (url.pathname === "/api/fleet" && request.method === "GET") {
+      const hostList = await env.RELEASES_KV.list({ prefix: "fleet:host:" });
+      const hosts = await Promise.all(
+        hostList.keys.map(async (k) => {
+          const hostName = k.name.slice("fleet:host:".length);
+          const [rawHost, rawJobs] = await Promise.all([
+            env.RELEASES_KV.get(k.name),
+            env.RELEASES_KV.get(`fleet:jobs:${hostName}`),
+          ]);
+          if (!rawHost) return null;
+          const rec = JSON.parse(rawHost) as FleetHostRecord;
+          const jobs: FleetJob[] = rawJobs ? (JSON.parse(rawJobs) as FleetJob[]) : [];
+          return { ...rec, jobs };
+        }),
+      );
+      const validHosts = hosts
+        .filter((h): h is FleetHostRecord & { jobs: FleetJob[] } => Boolean(h))
+        .sort((a, b) => (b.last_seen_ms ?? 0) - (a.last_seen_ms ?? 0));
+      return jsonResponse({ hosts: validHosts });
+    }
+
+    if (url.pathname === "/api/fleet/queue" && request.method === "POST") {
+      let body: { host?: string; kind?: string; action_id?: string; title?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const host = sanitizeHost(body.host ?? "");
+      const kind = body.kind === "rescan" ? "rescan" : body.kind === "remediate" ? "remediate" : null;
+      if (!host || !kind) return jsonResponse({ error: "Valid host and kind (rescan|remediate) required" }, 400);
+
+      const hostRaw = await env.RELEASES_KV.get(`fleet:host:${host}`);
+      if (!hostRaw) return jsonResponse({ error: "Host not registered" }, 404);
+      const hostRec = JSON.parse(hostRaw) as FleetHostRecord;
+
+      let title = "Remote Full Scan";
+      let actionId = "";
+      if (kind === "remediate") {
+        actionId = String(body.action_id ?? "").trim();
+        const allowed = (hostRec.report?.remediations ?? []).find((a) => a.id === actionId);
+        if (!allowed) {
+          return jsonResponse({ error: "Action is not in this host's current allowlist. Queue a scan first." }, 400);
+        }
+        title = allowed.title;
+      }
+
+      const jobsKey = `fleet:jobs:${host}`;
+      const jobsRaw = await env.RELEASES_KV.get(jobsKey);
+      const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
+      const job: FleetJob = {
+        id: crypto.randomUUID(),
+        host,
+        kind,
+        action_id: actionId || undefined,
+        title,
+        status: "pending",
+        created_at: new Date().toISOString(),
+      };
+      allJobs.unshift(job);
+      await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)));
+      console.log(JSON.stringify({ event: "operator_job_queued", host, kind, action_id: actionId }));
+      return jsonResponse({ ok: true, job });
+    }
+
+    if (url.pathname === "/api/fleet/host" && request.method === "DELETE") {
+      const host = sanitizeHost(url.searchParams.get("host") ?? "");
+      if (!host) return jsonResponse({ error: "Valid host required" }, 400);
+      await Promise.all([
+        env.RELEASES_KV.delete(`fleet:host:${host}`),
+        env.RELEASES_KV.delete(`fleet:jobs:${host}`),
+      ]);
+      return jsonResponse({ ok: true, removed: host });
+    }
+
+    if (url.pathname === "/api/webscan" && request.method === "POST") {
+      let body: { target?: string };
+      try {
+        body = (await request.json()) as { target?: string };
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      try {
+        const result = await runOnlineWebScan(String(body.target ?? ""));
+        return jsonResponse(result);
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Scan failed" }, 400);
+      }
     }
 
     if (url.pathname.startsWith("/download/") && request.method === "GET") {
