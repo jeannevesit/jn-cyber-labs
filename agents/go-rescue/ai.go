@@ -457,13 +457,64 @@ func askLocalOpenAICompat(ctx context.Context, baseURL, model, sysCtx string, re
 	return strings.TrimSpace(content), nil
 }
 
-func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
-	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey
+func discoverAIStudioFlashModel(ctx context.Context, apiKey string) string {
+	client := &http.Client{Timeout: 8 * time.Second}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://generativelanguage.googleapis.com/v1beta/models", nil)
+	if err != nil {
+		return ""
+	}
+	httpReq.Header.Set("x-goog-api-key", apiKey)
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	var list struct {
+		Models []struct {
+			Name                       string   `json:"name"`
+			SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return ""
+	}
+	var best string
+	for _, m := range list.Models {
+		supportsGen := false
+		for _, meth := range m.SupportedGenerationMethods {
+			if meth == "generateContent" {
+				supportsGen = true
+				break
+			}
+		}
+		if !supportsGen {
+			continue
+		}
+		id := strings.TrimPrefix(m.Name, "models/")
+		low := strings.ToLower(id)
+		if strings.Contains(low, "gemini") && strings.Contains(low, "flash") && !strings.Contains(low, "tts") && !strings.Contains(low, "image") && !strings.Contains(low, "audio") {
+			best = id
+		}
+	}
+	return best
+}
+
+func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, string, error) {
 	var hist strings.Builder
 	for _, turn := range req.History {
 		fmt.Fprintf(&hist, "%s: %s\n", strings.ToUpper(turn.Role), turn.Content)
 	}
-	prompt := "You are JN AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant by Jean Neves. Reply clearly in the user's language.\n\nOptional PC Context:\n" + sysCtx + "\nConversation so far:\n" + hist.String() + "\nUSER: " + req.Question
+	today := time.Now().Format("2006-01-02")
+	prompt := fmt.Sprintf("Today's date is %s. You are JN AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s\nConversation so far:\n%s\nUSER: %s",
+		today, sysCtx, hist.String(), req.Question)
+	if req.WebSearch {
+		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
+			prompt += "\n\nLive Web Search Results:\n" + webCtx
+		}
+	}
 
 	parts := []map[string]any{{"text": prompt}}
 	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
@@ -481,36 +532,79 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 		}
 	}
 
-	payload := map[string]any{"contents": []map[string]any{{"parts": parts}}}
+	payload := map[string]any{"contents": []map[string]any{{"role": "user", "parts": parts}}}
 	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 45 * time.Second}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return "", err
+
+	isVertexExpress := strings.HasPrefix(apiKey, "AQ.")
+	candidates := []string{"gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-3-flash-preview"}
+	if req.Model != "" {
+		candidates = append([]string{req.Model}, candidates...)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return "", err
+
+	callModel := func(modelID string) (string, int, string, error) {
+		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", modelID)
+		if isVertexExpress {
+			endpoint = fmt.Sprintf("https://aiplatform.googleapis.com/v1/publishers/google/models/%s:generateContent", modelID)
+		}
+		client := &http.Client{Timeout: 45 * time.Second}
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return "", 0, "", err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("x-goog-api-key", apiKey)
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			return "", 0, "", err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", resp.StatusCode, strings.TrimSpace(string(raw)), fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var parsed struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+			return "", resp.StatusCode, string(raw), fmt.Errorf("empty Gemini response")
+		}
+		return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), resp.StatusCode, "", nil
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("Gemini API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+
+	var lastStatus int
+	var lastErrBody string
+	for _, modelID := range candidates {
+		ans, status, errBody, err := callModel(modelID)
+		if err == nil {
+			label := "Google Gemini (" + modelID + ")"
+			if isVertexExpress {
+				label = "Google Vertex AI (" + modelID + ")"
+			}
+			return ans, label, nil
+		}
+		lastStatus = status
+		lastErrBody = errBody
+		if status != 404 {
+			break
+		}
 	}
-	var parsed struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
+
+	// If AI Studio key hit 404 on static candidates, dynamically discover latest flash model!
+	if !isVertexExpress && lastStatus == 404 {
+		if discovered := discoverAIStudioFlashModel(ctx, apiKey); discovered != "" {
+			if ans, _, _, err := callModel(discovered); err == nil {
+				return ans, "Google Gemini (" + discovered + ")", nil
+			}
+		}
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return "", fmt.Errorf("empty Gemini response")
-	}
-	return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), nil
+
+	return "", "", fmt.Errorf("Gemini API error (HTTP %d): %s", lastStatus, lastErrBody)
 }
 
 func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {

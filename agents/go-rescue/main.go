@@ -238,7 +238,7 @@ func main() {
 				})
 				return
 			}
-			ans, err := askGeminiMultimodal(r.Context(), apiKey, sysCtx, req)
+			ans, label, err := askGeminiMultimodal(r.Context(), apiKey, sysCtx, req)
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Gemini Cloud Error",
@@ -246,7 +246,7 @@ func main() {
 				})
 				return
 			}
-			writeJSON(w, 200, map[string]string{"provider": "Google Gemini 2.5 Flash (Cloud)", "answer": ans})
+			writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
 			return
 
 		case "openai":
