@@ -24,7 +24,7 @@ cat > "${SCRIPT_TMP}" <<'APPLESCRIPT'
 on run
 	set appPath to POSIX path of (path to me)
 	set binPath to appPath & "Contents/Resources/jn-ai-bin"
-	do shell script "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; nohup " & quoted form of binPath & " >/tmp/jn-ai.log 2>&1 &"
+	do shell script "pkill -f 'jn-rescue-bin|jn-ai-bin' 2>/dev/null || true; sleep 0.3; export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; nohup " & quoted form of binPath & " >/tmp/jn-ai.log 2>&1 &"
 	delay 0.7
 	open location "http://127.0.0.1:8787"
 end run
