@@ -607,7 +607,39 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 	return "", "", fmt.Errorf("Gemini API error (HTTP %d): %s", lastStatus, lastErrBody)
 }
 
-func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
+func discoverOpenAIModel(ctx context.Context, apiKey string) string {
+	client := &http.Client{Timeout: 8 * time.Second}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.openai.com/v1/models", nil)
+	if err != nil {
+		return ""
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return ""
+	}
+	for _, m := range list.Data {
+		low := strings.ToLower(m.ID)
+		if strings.HasPrefix(low, "gpt-") && strings.Contains(low, "mini") && !strings.Contains(low, "audio") && !strings.Contains(low, "realtime") && !strings.Contains(low, "tts") {
+			return m.ID
+		}
+	}
+	return ""
+}
+
+func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, string, error) {
 	today := time.Now().Format("2006-01-02")
 	systemMsg := fmt.Sprintf(
 		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
@@ -641,46 +673,105 @@ func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest)
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": userContent})
 
-	model := req.Model
-	if model == "" {
-		model = "gpt-4o-mini"
+	candidates := []string{"gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini", "gpt-4o"}
+	if req.Model != "" {
+		candidates = append([]string{req.Model}, candidates...)
 	}
-	body, _ := json.Marshal(map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0.4,
-	})
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return "", err
+	callOpenAI := func(modelID string) (string, int, string, error) {
+		body, _ := json.Marshal(map[string]any{
+			"model":    modelID,
+			"messages": messages,
+		})
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			return "", 0, "", err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+
+		client := &http.Client{Timeout: 60 * time.Second}
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			return "", 0, "", err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", resp.StatusCode, strings.TrimSpace(string(raw)), fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var parsed struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
+			return "", resp.StatusCode, string(raw), fmt.Errorf("empty OpenAI response")
+		}
+		return strings.TrimSpace(parsed.Choices[0].Message.Content), resp.StatusCode, "", nil
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("OpenAI API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+
+	var lastStatus int
+	var lastErrBody string
+	for _, m := range candidates {
+		ans, status, errBody, err := callOpenAI(m)
+		if err == nil {
+			return ans, "OpenAI (" + m + ")", nil
+		}
+		lastStatus = status
+		lastErrBody = errBody
+		if status != 404 {
+			break
+		}
 	}
-	var parsed struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
+	if lastStatus == 404 {
+		if discovered := discoverOpenAIModel(ctx, apiKey); discovered != "" {
+			if ans, _, _, err := callOpenAI(discovered); err == nil {
+				return ans, "OpenAI (" + discovered + ")", nil
+			}
+		}
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
-		return "", fmt.Errorf("empty OpenAI response")
-	}
-	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+	return "", "", fmt.Errorf("OpenAI API error (HTTP %d): %s", lastStatus, lastErrBody)
 }
 
-func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, error) {
+func discoverClaudeModel(ctx context.Context, apiKey string) string {
+	client := &http.Client{Timeout: 8 * time.Second}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.anthropic.com/v1/models", nil)
+	if err != nil {
+		return ""
+	}
+	httpReq.Header.Set("x-api-key", apiKey)
+	httpReq.Header.Set("anthropic-version", "2023-06-01")
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return ""
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return ""
+	}
+	for _, m := range list.Data {
+		if strings.Contains(strings.ToLower(m.ID), "sonnet") {
+			return m.ID
+		}
+	}
+	if len(list.Data) > 0 {
+		return list.Data[0].ID
+	}
+	return ""
+}
+
+func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, string, error) {
 	today := time.Now().Format("2006-01-02")
 	systemMsg := fmt.Sprintf(
 		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
@@ -731,43 +822,68 @@ func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest)
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": userContent})
 
-	model := req.Model
-	if model == "" {
-		model = "claude-sonnet-4-5"
+	candidates := []string{"claude-sonnet-4-5", "claude-sonnet-4-0", "claude-3-7-sonnet-latest", "claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"}
+	if req.Model != "" {
+		candidates = append([]string{req.Model}, candidates...)
 	}
-	body, _ := json.Marshal(map[string]any{
-		"model":      model,
-		"max_tokens": 1024,
-		"system":     systemMsg,
-		"messages":   messages,
-	})
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("x-api-key", apiKey)
-	httpReq.Header.Set("anthropic-version", "2023-06-01")
 
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return "", err
+	callClaude := func(modelID string) (string, int, string, error) {
+		body, _ := json.Marshal(map[string]any{
+			"model":      modelID,
+			"max_tokens": 1024,
+			"system":     systemMsg,
+			"messages":   messages,
+		})
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.anthropic.com/v1/messages", bytes.NewReader(body))
+		if err != nil {
+			return "", 0, "", err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("x-api-key", apiKey)
+		httpReq.Header.Set("anthropic-version", "2023-06-01")
+
+		client := &http.Client{Timeout: 60 * time.Second}
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			return "", 0, "", err
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", resp.StatusCode, strings.TrimSpace(string(raw)), fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var parsed struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Content) == 0 {
+			return "", resp.StatusCode, string(raw), fmt.Errorf("empty Claude response")
+		}
+		return strings.TrimSpace(parsed.Content[0].Text), resp.StatusCode, "", nil
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("Claude API error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+
+	var lastStatus int
+	var lastErrBody string
+	for _, m := range candidates {
+		ans, status, errBody, err := callClaude(m)
+		if err == nil {
+			return ans, "Anthropic Claude (" + m + ")", nil
+		}
+		lastStatus = status
+		lastErrBody = errBody
+		if status != 404 {
+			break
+		}
 	}
-	var parsed struct {
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
+	if lastStatus == 404 {
+		if discovered := discoverClaudeModel(ctx, apiKey); discovered != "" {
+			if ans, _, _, err := callClaude(discovered); err == nil {
+				return ans, "Anthropic Claude (" + discovered + ")", nil
+			}
+		}
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Content) == 0 {
-		return "", fmt.Errorf("empty Claude response")
-	}
-	return strings.TrimSpace(parsed.Content[0].Text), nil
+	return "", "", fmt.Errorf("Claude API error (HTTP %d): %s", lastStatus, lastErrBody)
 }
 
 func offlineAssistantAnswer(req ChatRequest, rep *TriageReport) string {

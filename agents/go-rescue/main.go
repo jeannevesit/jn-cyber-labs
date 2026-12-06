@@ -257,7 +257,7 @@ func main() {
 				})
 				return
 			}
-			ans, err := askOpenAICloud(r.Context(), apiKey, sysCtx, req)
+			ans, label, err := askOpenAICloud(r.Context(), apiKey, sysCtx, req)
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "OpenAI Cloud Error",
@@ -265,7 +265,7 @@ func main() {
 				})
 				return
 			}
-			writeJSON(w, 200, map[string]string{"provider": "OpenAI GPT-4o Mini (Cloud)", "answer": ans})
+			writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
 			return
 
 		case "claude":
@@ -276,7 +276,7 @@ func main() {
 				})
 				return
 			}
-			ans, err := askClaudeCloud(r.Context(), apiKey, sysCtx, req)
+			ans, label, err := askClaudeCloud(r.Context(), apiKey, sysCtx, req)
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Claude Cloud Error",
@@ -284,7 +284,7 @@ func main() {
 				})
 				return
 			}
-			writeJSON(w, 200, map[string]string{"provider": "Anthropic Claude Sonnet (Cloud)", "answer": ans})
+			writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
 			return
 		}
 
