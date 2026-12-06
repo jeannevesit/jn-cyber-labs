@@ -1,25 +1,14 @@
-# JN AI — Private Password-Protected Download Portal (Cloudflare Workers + KV)
+# JN AI — Cloud Command Center (Cloudflare Workers + KV)
 
-A zero-trust, password-protected download portal for your **JN AI** portable builds (`JN-AI.exe`, `JN-AI-ARM64.exe`, `JN-AI-macOS.zip`).
+A zero-trust, password-protected Cloud Command Center for **JN AI**: portable binary vault, pull-based Cloud Fleet remote remediation queue, and passive Web Security Auditor.
 
-- **Live URL:** `https://jn-ai-portal.jncyberlabs.workers.dev`
+- **Primary URL:** `https://ai.jeannevesit.com`
+- **Workers Fallback URL:** `https://jn-ai-portal.jr7020.workers.dev`
 
 ## Security Features
 
 - **Constant-time password verification** using Web Crypto `SHA-256` + `crypto.subtle.timingSafeEqual`.
 - **HMAC-SHA256 signed session cookies** (`HttpOnly`, `Secure`, `SameSite=Strict`, 8-hour expiry).
 - **Private Workers KV streaming** — binaries never become publicly URL-accessible, stream directly from Cloudflare's edge, and display automatic SHA-256 checksums.
+- **Zero-Trust Pull-Based Fleet Queue** — separate `AGENT_SYNC_TOKEN` secret, strict local allowlist validation on every remote fix, zero open firewall ports.
 - **No secrets in Git** — passwords and signing secrets are stored solely in Cloudflare Worker Secrets.
-
-## Updating Builds
-
-Upload a newly compiled build using your Cloudflare `ADMIN_UPLOAD_TOKEN` secret (or via `wrangler kv key put`):
-
-```bash
-curl -X PUT \
-  -H "Authorization: Bearer $ADMIN_UPLOAD_TOKEN" \
-  --data-binary @dist/jn-ai-usb/JN-AI.exe \
-  https://jn-ai-portal.jncyberlabs.workers.dev/admin/upload/windows-x64
-```
-
-To bind a custom domain such as `ai.jeannevesit.com`, uncomment the `routes` block in `wrangler.jsonc` once your domain zone is added to Cloudflare.

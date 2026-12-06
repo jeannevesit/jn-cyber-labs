@@ -9,16 +9,14 @@
       "enabled": true
     }
   },
-  // Private Workers KV namespace storing JN-AI.exe, JN-AI-ARM64.exe, and JN-AI-macOS.zip
-  // (up to 25 MiB per artifact, 1 GB free storage on Cloudflare Free plan).
+  // Private Workers KV namespace in jr7020@nyu.edu's Cloudflare account
   "kv_namespaces": [
     {
       "binding": "RELEASES_KV",
-      "id": "80cce43e26524e2babbbab7304dd4c88"
+      "id": "3c271498e63441a3a67f208ebf978979"
     }
+  ],
+  "routes": [
+    { "pattern": "ai.jeannevesit.com", "custom_domain": true }
   ]
-  // Optional custom domain (uncomment once zone is active in Cloudflare):
-  // "routes": [
-  //   { "pattern": "ai.jeannevesit.com", "custom_domain": true }
-  // ]
 }

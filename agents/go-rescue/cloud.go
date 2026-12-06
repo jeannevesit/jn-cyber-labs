@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const defaultCloudPortalURL = "https://jn-ai-portal.jncyberlabs.workers.dev"
+const defaultCloudPortalURL = "https://ai.jeannevesit.com"
 
 type CloudStatus struct {
 	Connected bool   `json:"connected"`
