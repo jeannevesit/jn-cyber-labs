@@ -50,55 +50,96 @@
       position: relative; overflow-x: hidden;
     }
 
-    /* Animated Matrix Rain Canvas + Subtle Scanlines */
+    /* Animated Matrix Rain Canvas + Ambient Volumetric Lighting + Scanlines */
     #matrix-canvas {
       position: fixed; inset: 0; width: 100vw; height: 100vh;
-      z-index: 0; pointer-events: none; opacity: 0.15;
+      z-index: 0; pointer-events: none; opacity: 0.14;
       transition: opacity 0.3s ease;
     }
     body.rain-off #matrix-canvas { opacity: 0; }
+    .ambient-stage {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+    }
+    .ambient-orb {
+      position: absolute; border-radius: 50%; filter: blur(95px); opacity: 0.24;
+      transition: background 0.35s ease;
+    }
+    .ambient-orb.orb-a { width: 520px; height: 520px; top: -140px; right: 10%; background: var(--accent); }
+    .ambient-orb.orb-b { width: 420px; height: 420px; bottom: -160px; left: 24%; background: var(--accent2); opacity: 0.14; }
+    .cyber-grid {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.22;
+      background-image:
+        linear-gradient(rgba(16, 185, 129, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16, 185, 129, 0.08) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(ellipse 80% 70% at 62% 35%, #000 10%, transparent 78%);
+    }
+    [data-theme="cyber"] .cyber-grid {
+      background-image:
+        linear-gradient(rgba(34, 211, 238, 0.09) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 211, 238, 0.09) 1px, transparent 1px);
+    }
     .scanlines {
       position: fixed; inset: 0; z-index: 1; pointer-events: none;
       background: repeating-linear-gradient(
         to bottom,
         rgba(0, 0, 0, 0) 0px,
         rgba(0, 0, 0, 0) 2px,
-        rgba(0, 0, 0, 0.14) 3px
+        rgba(0, 0, 0, 0.12) 3px
       );
     }
 
     aside, main { position: relative; z-index: 2; }
     aside {
-      width: 262px; background: var(--sidebar); backdrop-filter: blur(14px);
-      border-right: 1px solid var(--border); padding: 22px 16px;
-      display: flex; flex-direction: column; gap: 16px; flex-shrink: 0;
+      position: sticky; top: 0; height: 100vh; overflow-y: auto;
+      width: 266px; background: var(--sidebar); backdrop-filter: blur(18px);
+      border-right: 1px solid var(--border); padding: 16px 14px;
+      display: flex; flex-direction: column; gap: 11px; flex-shrink: 0;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
     }
-    .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 11px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
     .brand-logo {
-      width: 46px; height: 46px; border-radius: 12px; object-fit: cover;
+      width: 42px; height: 42px; border-radius: 11px; object-fit: cover;
       border: 1.5px solid var(--border-strong); box-shadow: var(--glow);
     }
-    .brand-name { font-weight: 800; font-size: 18px; letter-spacing: 1px; color: var(--text); }
-    .brand-sub { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 10.5px; color: var(--accent); letter-spacing: 0.6px; }
+    .brand-name { font-weight: 800; font-size: 17px; letter-spacing: 0.9px; color: var(--text); }
+    .brand-sub { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 10px; color: var(--accent); letter-spacing: 0.7px; }
 
-    nav { display: flex; flex-direction: column; gap: 6px; }
+    nav { display: flex; flex-direction: column; gap: 5px; }
     .nav-btn {
       background: transparent; border: 1px solid transparent; color: var(--muted);
-      text-align: left; padding: 11px 12px; border-radius: 9px; cursor: pointer;
-      font-size: 13.5px; font-weight: 500; display: flex; justify-content: space-between; align-items: center;
+      text-align: left; padding: 9px 11px; border-radius: 9px; cursor: pointer;
+      font-size: 13px; font-weight: 500; display: flex; justify-content: space-between; align-items: center;
       transition: all 0.16s ease;
     }
     .nav-btn:hover { background: var(--card); color: var(--text); border-color: var(--border); }
     .nav-btn.active {
-      background: var(--accent-dim); border-color: var(--border-strong);
-      color: var(--accent); font-weight: 700; box-shadow: var(--glow);
+      background: linear-gradient(135deg, var(--accent-dim), rgba(16, 185, 129, 0.06));
+      border-color: var(--border-strong);
+      color: var(--accent); font-weight: 700; box-shadow: var(--glow), inset 0 1px 0 rgba(52, 211, 153, 0.22);
     }
-    .nav-pill { font-family: ui-monospace, monospace; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--muted); }
-    .nav-btn.active .nav-pill { background: rgba(0,255,102,0.18); color: var(--accent); }
+    .nav-pill { font-family: ui-monospace, monospace; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--muted); }
+    .nav-btn.active .nav-pill { background: rgba(16, 185, 129, 0.22); color: var(--accent); }
 
     .theme-box {
-      padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border);
-      display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--muted);
+      padding: 9px 11px; border-radius: 11px;
+      background: linear-gradient(155deg, rgba(10, 30, 21, 0.78), rgba(4, 13, 9, 0.9));
+      border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 7px; font-size: 11px; color: var(--muted);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(52, 211, 153, 0.12);
+    }
+    [data-theme="cyber"] .theme-box {
+      background: linear-gradient(155deg, rgba(12, 25, 44, 0.8), rgba(6, 14, 26, 0.92));
+    }
+    .telemetry-box {
+      margin-top: auto; padding: 10px 11px; border-radius: 11px;
+      background: linear-gradient(155deg, rgba(7, 22, 16, 0.82), rgba(3, 10, 7, 0.92));
+      border: 1px solid var(--border);
+      font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--muted); line-height: 1.55;
+      box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.1);
+    }
+    [data-theme="cyber"] .telemetry-box {
+      background: linear-gradient(155deg, rgba(10, 22, 40, 0.85), rgba(5, 12, 24, 0.94));
     }
     .theme-row { display: flex; gap: 6px; }
     .chip-btn {
@@ -224,12 +265,132 @@
     th { font-family: ui-monospace, monospace; color: var(--accent); font-size: 11px; text-transform: uppercase; }
     code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12px; color: var(--accent2); }
 
-    /* Matrix ChatGPT-Style AI Console */
-    .chat-shell { display: flex; flex-direction: column; height: 72vh; min-height: 500px; transition: height 0.2s ease; }
+    /* Cyber Vault 3D Neural Console */
+    .chat-shell {
+      display: flex; flex-direction: column; height: 74vh; min-height: 540px;
+      transition: height 0.2s ease; padding: 18px 20px;
+    }
     body.chat-focus .header, body.chat-focus #status-line, body.chat-focus .kpi-grid { display: none !important; }
     body.chat-focus main { padding-top: 14px; padding-bottom: 14px; }
-    body.chat-focus .chat-shell { height: calc(100vh - 44px); min-height: 0; }
-    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 6px; }
+    body.chat-focus .chat-shell { height: calc(100vh - 36px); min-height: 0; }
+    .console-topbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 8px;
+    }
+    .console-title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .llm-pill {
+      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 11px; font-weight: 700;
+      color: var(--accent); padding: 4px 10px; border-radius: 999px;
+      background: var(--accent-dim); border: 1px solid var(--border-strong);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .console-keybar {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+      padding: 7px 10px; border-radius: 10px;
+      background: rgba(2, 10, 7, 0.62); border: 1px solid rgba(16, 185, 129, 0.18);
+    }
+    [data-theme="cyber"] .console-keybar {
+      background: rgba(5, 14, 28, 0.72); border-color: rgba(34, 211, 238, 0.2);
+    }
+    .console-keybar select { padding: 7px 10px; font-size: 12px; min-width: 215px; }
+    .console-keybar input { padding: 7px 10px; font-size: 12px; flex: 1; min-width: 200px; max-width: 340px; }
+
+    /* 3D Animated Neural Core Welcome Stage */
+    .neural-welcome {
+      margin: auto; width: 100%; max-width: 860px; padding: 14px 10px 8px;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px;
+    }
+    .neural-core-stage {
+      position: relative; width: 118px; height: 118px;
+      display: flex; align-items: center; justify-content: center;
+      perspective: 720px; transform-style: preserve-3d;
+      animation: coreFloat 4.6s ease-in-out infinite;
+    }
+    .neural-core-glow {
+      position: absolute; width: 114px; height: 114px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.42) 0%, rgba(16, 185, 129, 0.16) 44%, transparent 72%);
+      filter: blur(8px);
+    }
+    .neural-core-orb {
+      width: 52px; height: 52px; border-radius: 50%; position: relative; z-index: 2;
+      background: radial-gradient(circle at 32% 30%, #ECFDF5 0%, #34D399 28%, var(--accent) 62%, #053B27 100%);
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.7), 0 0 60px rgba(34, 211, 238, 0.28), inset 0 0 12px rgba(255, 255, 255, 0.55);
+    }
+    [data-theme="cyber"] .neural-core-orb {
+      background: radial-gradient(circle at 32% 30%, #ECFEFF 0%, #67E8F9 28%, var(--accent) 62%, #0B2A4A 100%);
+      box-shadow: 0 0 28px rgba(34, 211, 238, 0.72), 0 0 60px rgba(16, 185, 129, 0.25), inset 0 0 12px rgba(255, 255, 255, 0.55);
+    }
+    .gyro-ring {
+      position: absolute; inset: 4px; border-radius: 50%; pointer-events: none;
+      transform-style: preserve-3d;
+    }
+    .gyro-ring.ring-1 {
+      border: 1.8px solid rgba(34, 211, 238, 0.75);
+      box-shadow: 0 0 14px rgba(34, 211, 238, 0.45), inset 0 0 10px rgba(34, 211, 238, 0.22);
+      animation: orbitA 9s linear infinite;
+    }
+    .gyro-ring.ring-2 {
+      inset: 12px;
+      border: 1.5px solid rgba(52, 211, 153, 0.65);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+      animation: orbitB 12s linear infinite;
+    }
+    @keyframes coreFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes orbitA {
+      0% { transform: rotateX(68deg) rotateY(24deg) rotateZ(0deg); }
+      100% { transform: rotateX(68deg) rotateY(24deg) rotateZ(360deg); }
+    }
+    @keyframes orbitB {
+      0% { transform: rotateX(-56deg) rotateY(46deg) rotateZ(360deg); }
+      100% { transform: rotateX(-56deg) rotateY(46deg) rotateZ(0deg); }
+    }
+    .welcome-title {
+      font-size: 21px; font-weight: 800; letter-spacing: -0.3px; color: var(--text);
+      text-shadow: 0 0 22px rgba(16, 185, 129, 0.22);
+    }
+    .welcome-sub { font-size: 12.5px; color: var(--muted); max-width: 650px; line-height: 1.45; }
+
+    .starter-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+      width: 100%; margin-top: 6px; perspective: 1100px;
+    }
+    @media (max-width: 900px) { .starter-grid { grid-template-columns: 1fr; } }
+    .starter-card {
+      position: relative; overflow: hidden; text-align: left; cursor: pointer;
+      background: linear-gradient(155deg, rgba(11, 36, 25, 0.84), rgba(4, 14, 10, 0.94));
+      border: 1px solid rgba(16, 185, 129, 0.34); border-radius: 14px;
+      padding: 15px 16px; display: flex; flex-direction: column; gap: 6px;
+      box-shadow: 0 18px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(52, 211, 153, 0.2);
+      transform-style: preserve-3d;
+      transition: transform 0.18s ease-out, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    [data-theme="cyber"] .starter-card {
+      background: linear-gradient(155deg, rgba(14, 30, 52, 0.86), rgba(6, 15, 28, 0.95));
+      border-color: rgba(34, 211, 238, 0.36);
+    }
+    .starter-card.tilt-left { transform: rotateY(7deg) rotateX(2deg); }
+    .starter-card.tilt-center { transform: translateY(-4px) rotateX(3deg); }
+    .starter-card.tilt-right { transform: rotateY(-7deg) rotateX(2deg); }
+    .starter-card::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s ease;
+      background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), rgba(52, 211, 153, 0.24), transparent 65%);
+    }
+    .starter-card:hover {
+      border-color: var(--accent);
+      box-shadow: 0 24px 44px rgba(0, 0, 0, 0.64), 0 0 26px rgba(16, 185, 129, 0.22);
+    }
+    .starter-card:hover::after { opacity: 1; }
+    .starter-kicker {
+      font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 10px; font-weight: 800;
+      letter-spacing: 0.9px; color: var(--accent); text-transform: uppercase;
+    }
+    .starter-title { font-size: 14px; font-weight: 700; color: var(--text); }
+    .starter-desc { font-size: 11.8px; color: var(--muted); line-height: 1.45; }
+
+    .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 10px 6px; }
     .bubble { padding: 14px 17px; border-radius: 14px; font-size: 13.5px; line-height: 1.6; max-width: 86%; word-wrap: break-word; }
     .bubble.user { background: var(--accent-dim); border: 1px solid var(--border-strong); align-self: flex-end; box-shadow: var(--glow); white-space: pre-wrap; }
     .bubble.ai { background: var(--card2); border: 1px solid var(--border); align-self: flex-start; }
@@ -275,6 +436,11 @@
 </head>
 <body>
   <canvas id="matrix-canvas"></canvas>
+  <div class="ambient-stage">
+    <div class="ambient-orb orb-a"></div>
+    <div class="ambient-orb orb-b"></div>
+  </div>
+  <div class="cyber-grid"></div>
   <div class="scanlines"></div>
 
   <aside>
@@ -282,7 +448,7 @@
       <img src="/logo.png" alt="JN AI Logo" class="brand-logo" />
       <div>
         <div class="brand-name">JN AI</div>
-        <div class="brand-sub">// CYBER LABS OS</div>
+        <div class="brand-sub">// CYBER VAULT OS</div>
       </div>
     </div>
 
@@ -295,15 +461,6 @@
     </nav>
 
     <div class="theme-box">
-      <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700;">VISUAL THEME</div>
-      <div class="theme-row">
-        <button class="chip-btn active" id="btn-theme-matrix">Matrix</button>
-        <button class="chip-btn" id="btn-theme-cyber">Cyber Cyan</button>
-      </div>
-      <button class="chip-btn active" id="btn-toggle-rain">Matrix Rain: ON</button>
-    </div>
-
-    <div class="theme-box" style="margin-top:8px;">
       <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700; display:flex; justify-content:space-between; align-items:center;">
         <span>☁️ CLOUD FLEET</span>
         <span id="cloud-dot" style="font-size:10px; color:var(--muted);">LOCAL</span>
@@ -314,14 +471,24 @@
         <button class="chip-btn active" id="btn-cloud-connect" style="flex:1;">Connect Cloud</button>
         <button class="chip-btn hidden" id="btn-cloud-disconnect" style="flex:1; color:var(--red); border-color:rgba(248,113,113,0.45);">Disconnect</button>
       </div>
-      <div id="cloud-msg" style="font-size:10.5px; color:var(--muted); line-height:1.35;">Sync scans &amp; allow remote approved fixes from your portal.</div>
+      <div id="cloud-msg" style="font-size:10px; color:var(--muted); line-height:1.35;">Sync scans &amp; allow approved remote fixes.</div>
     </div>
 
-    <div style="margin-top:auto; font-family:ui-monospace,monospace; font-size:11px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px; line-height:1.6;">
+    <div class="theme-box">
+      <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700; display:flex; justify-content:space-between; align-items:center;">
+        <span>VISUAL THEME</span>
+        <button class="chip-btn active" id="btn-toggle-rain" style="flex:0 0 auto; padding:2px 7px; font-size:10px;">Rain: ON</button>
+      </div>
+      <div class="theme-row">
+        <button class="chip-btn active" id="btn-theme-matrix">Matrix 3D</button>
+        <button class="chip-btn" id="btn-theme-cyber">Cyber Cyan</button>
+      </div>
+    </div>
+
+    <div class="telemetry-box">
       <div style="color:var(--text); font-weight:700; margin-bottom:2px;"><span class="pulse-dot"></span> NODE TELEMETRY</div>
       ADMIN: <span id="side-admin" style="color:var(--accent);">checking...</span><br/>
-      NET: <span id="side-net" style="color:var(--green);">checking...</span><br/>
-      LOGS: <code>Reports\</code>
+      NET: <span id="side-net" style="color:var(--green);">checking...</span> · LOGS: <code>Reports\</code>
     </div>
   </aside>
 
@@ -329,7 +496,7 @@
     <div class="header">
       <div>
         <div class="header-kicker"><span class="pulse-dot"></span> PORTABLE NEURAL SECURITY &amp; REPAIR CONSOLE</div>
-        <h1 id="pc-title">JN AI — Portable Security, Cleanup &amp; Offline AI</h1>
+        <h1 id="pc-title">JN AI — Cyber Vault 3D Edition</h1>
         <p>Zero-Install USB Edition · Auto-Admin UAC · Offline Qwen3.5 Vision · Live Web Search</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -445,43 +612,64 @@
       </div>
     </section>
 
-    <!-- TAB 5: MATRIX NEURAL CHAT (DEFAULT OPEN!) -->
+    <!-- TAB 5: CYBER VAULT 3D NEURAL CHAT (DEFAULT OPEN!) -->
     <section id="tab-assistant">
       <div class="card chat-shell">
-        <div class="toolbar" style="margin-bottom:6px;">
-          <div>
-            <h2 style="margin:0;">JN AI Neural Console (Offline Qwen3.5 + Vision + Live Web)</h2>
-            <p style="font-family:ui-monospace,monospace; font-size:11.5px; color:var(--accent);" id="llm-status">Initializing USB Portable AI...</p>
+        <div class="console-topbar">
+          <div class="console-title-wrap">
+            <h2 style="margin:0;">JN AI Neural Console</h2>
+            <span class="llm-pill" id="llm-status">● Initializing USB Portable AI...</span>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
             <label style="font-size:12px; color:var(--accent); display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card2);">
               <input type="checkbox" id="chk-web-search" checked /> 🌐 Web Search
             </label>
-            <select id="ai-mode">
-              <option value="auto">Auto (Key → USB Offline AI)</option>
-              <option value="local_llm">USB Portable AI (Offline Qwen3.5)</option>
-              <option value="gemini">Google Gemini / Vertex AI (Cloud)</option>
-              <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
-              <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
-            </select>
-            <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:200px;" />
-            <button class="btn-primary" id="btn-verify-key" style="padding:8px 12px;" title="Validate and connect API key">✓ Connect</button>
-            <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" title="Open official API key page">🔑 Get Key ↗</a>
             <button class="btn-secondary" id="btn-expand-chat" title="Toggle full-screen focus mode (Esc to exit)">⛶ Expand</button>
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
         </div>
+
+        <div class="console-keybar">
+          <select id="ai-mode">
+            <option value="auto">Auto (Key → USB Offline AI)</option>
+            <option value="local_llm">USB Portable AI (Offline Qwen3.5)</option>
+            <option value="gemini">Google Gemini / Vertex AI (Cloud)</option>
+            <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
+            <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
+          </select>
+          <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" />
+          <button class="btn-primary" id="btn-verify-key" style="padding:7px 13px; font-size:12px;" title="Validate and connect API key">✓ Connect</button>
+          <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" style="padding:7px 11px; font-size:12px;" title="Open official API key page">🔑 Get Key ↗</a>
+        </div>
         <div id="key-verify-banner" class="hidden" style="font-family:ui-monospace,monospace; font-size:12px; padding:7px 10px; border-radius:7px; margin-bottom:8px;"></div>
 
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-          <button class="btn-secondary quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">🦠 Virus / Slow PC</button>
-          <button class="btn-secondary quick-q" data-q="Explain the open ports and network risks found on my home network and how to secure them.">🌐 Home Network</button>
-          <button class="btn-secondary quick-q" data-q="Help me build an XLOOKUP formula in Excel with a clear example.">📊 Excel Formula</button>
-        </div>
-
         <div class="chat-messages" id="chat-box">
-          <div class="bubble ai">
-            <div class="bubble-meta"><span>JN AI // NEURAL CORE</span></div>Hello! Welcome to <strong>JN AI</strong> — your portable security, system repair, and offline AI assistant. Ask me anything (cybersecurity, Windows fixes, Excel formulas, coding), paste a screenshot (Ctrl+V / Cmd+V), or attach/drop a PDF or log file (📎).
+          <div class="neural-welcome" id="neural-welcome">
+            <div class="neural-core-stage" aria-hidden="true">
+              <div class="neural-core-glow"></div>
+              <div class="gyro-ring ring-1"></div>
+              <div class="gyro-ring ring-2"></div>
+              <div class="neural-core-orb"></div>
+            </div>
+            <div class="welcome-title">How can JN AI secure or repair this machine?</div>
+            <div class="welcome-sub">100% Offline Qwen3.5 Vision · Live Web Search · Paste Screenshots (Cmd+V / Ctrl+V) or Drop PDFs</div>
+            <div class="starter-grid">
+              <button type="button" class="starter-card tilt-left quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">
+                <span class="starter-kicker">System Triage</span>
+                <span class="starter-title">Virus / Slow PC Rescue</span>
+                <span class="starter-desc">Analyze startup apps, orphaned registry keys &amp; defender state.</span>
+              </button>
+              <button type="button" class="starter-card tilt-center quick-q" data-q="Explain the open ports and network risks found on my home network and how to secure them.">
+                <span class="starter-kicker">Network Audit</span>
+                <span class="starter-title">Home Network Security</span>
+                <span class="starter-desc">Inspect open ports, LAN devices &amp; router security posture.</span>
+              </button>
+              <button type="button" class="starter-card tilt-right quick-q" data-q="Help me build an XLOOKUP formula in Excel with a clear example.">
+                <span class="starter-kicker">AI Copilot</span>
+                <span class="starter-title">Excel, Code &amp; Screenshots</span>
+                <span class="starter-desc">Paste any error screenshot or ask for formulas &amp; scripts.</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -553,7 +741,7 @@
     document.getElementById("btn-toggle-rain").addEventListener("click", (e) => {
       rainEnabled = !rainEnabled;
       document.body.classList.toggle("rain-off", !rainEnabled);
-      e.target.textContent = rainEnabled ? "Matrix Rain: ON" : "Matrix Rain: OFF";
+      e.target.textContent = rainEnabled ? "Rain: ON" : "Rain: OFF";
       e.target.classList.toggle("active", rainEnabled);
     });
 
@@ -901,9 +1089,37 @@
       }
     });
 
+    const welcomeTemplateHTML = document.getElementById("chat-box").innerHTML;
+    function bindStarterCards() {
+      document.querySelectorAll(".quick-q").forEach((b) => {
+        b.addEventListener("click", () => sendChat(b.dataset.q));
+      });
+      document.querySelectorAll(".starter-card").forEach((card) => {
+        const restTransform = card.classList.contains("tilt-left")
+          ? "rotateY(7deg) rotateX(2deg)"
+          : (card.classList.contains("tilt-right")
+            ? "rotateY(-7deg) rotateX(2deg)"
+            : "translateY(-4px) rotateX(3deg)");
+        card.addEventListener("mousemove", (e) => {
+          const r = card.getBoundingClientRect();
+          const x = e.clientX - r.left;
+          const y = e.clientY - r.top;
+          const rx = ((0.5 - y / r.height) * 14).toFixed(2);
+          const ry = ((x / r.width - 0.5) * 16).toFixed(2);
+          card.style.setProperty("--mx", x + "px");
+          card.style.setProperty("--my", y + "px");
+          card.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) translateY(-5px)`;
+        });
+        card.addEventListener("mouseleave", () => {
+          card.style.transform = restTransform;
+        });
+      });
+    }
+
     document.getElementById("btn-new-chat").addEventListener("click", () => {
       chatHistory = [];
-      document.getElementById("chat-box").innerHTML = `<div class="bubble ai"><div class="bubble-meta">JN AI // NEURAL CORE</div>New session initialized. How can I help?</div>`;
+      document.getElementById("chat-box").innerHTML = welcomeTemplateHTML;
+      bindStarterCards();
     });
 
     function attachFile(file) {
@@ -987,6 +1203,8 @@
       sendBtn.disabled = true;
 
       const box = document.getElementById("chat-box");
+      const welcomeEl = document.getElementById("neural-welcome");
+      if (welcomeEl) welcomeEl.remove();
       const attCopy = pendingAttachment;
       pendingAttachment = null;
       document.getElementById("attach-preview").classList.add("hidden");
@@ -1061,7 +1279,7 @@
         document.getElementById("btn-send-chat").click();
       }
     });
-    document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
+    bindStarterCards();
 
     function renderCloudStatus(c) {
       if (!c) return;
