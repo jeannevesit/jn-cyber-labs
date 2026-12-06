@@ -535,16 +535,21 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 	payload := map[string]any{"contents": []map[string]any{{"role": "user", "parts": parts}}}
 	body, _ := json.Marshal(payload)
 
-	isVertexExpress := strings.HasPrefix(apiKey, "AQ.")
-	candidates := []string{"gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-3-flash-preview"}
+	candidates := []string{
+		"gemini-2.5-flash-lite",
+		"gemini-3.5-flash-lite",
+		"gemini-3.8-flash",
+		"gemini-3-flash-preview",
+		"gemini-2.5-flash",
+	}
 	if req.Model != "" {
 		candidates = append([]string{req.Model}, candidates...)
 	}
 
-	callModel := func(modelID string) (string, int, string, error) {
+	callEndpoint := func(useVertex bool, modelID string) (string, int, string, error) {
 		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", modelID)
-		if isVertexExpress {
-			endpoint = fmt.Sprintf("https://aiplatform.googleapis.com/v1/publishers/google/models/%s:generateContent", modelID)
+		if useVertex {
+			endpoint = fmt.Sprintf("https://aiplatform.googleapis.com/v1/publishers/google/models/%s:generateContent?key=%s", modelID, url.QueryEscape(apiKey))
 		}
 		client := &http.Client{Timeout: 45 * time.Second}
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
@@ -552,7 +557,9 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 			return "", 0, "", err
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
-		httpReq.Header.Set("x-goog-api-key", apiKey)
+		if !useVertex {
+			httpReq.Header.Set("x-goog-api-key", apiKey)
+		}
 		resp, err := client.Do(httpReq)
 		if err != nil {
 			return "", 0, "", err
@@ -577,16 +584,20 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 		return strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text), resp.StatusCode, "", nil
 	}
 
+	// 1. Try dynamic discovery on generativelanguage.googleapis.com first if available
+	if discovered := discoverAIStudioFlashModel(ctx, apiKey); discovered != "" {
+		if ans, _, _, err := callEndpoint(false, discovered); err == nil {
+			return ans, "Google Gemini (" + discovered + ")", nil
+		}
+	}
+
+	// 2. Try static active Gemini Flash candidates on generativelanguage.googleapis.com
 	var lastStatus int
 	var lastErrBody string
 	for _, modelID := range candidates {
-		ans, status, errBody, err := callModel(modelID)
+		ans, status, errBody, err := callEndpoint(false, modelID)
 		if err == nil {
-			label := "Google Gemini (" + modelID + ")"
-			if isVertexExpress {
-				label = "Google Vertex AI (" + modelID + ")"
-			}
-			return ans, label, nil
+			return ans, "Google Gemini (" + modelID + ")", nil
 		}
 		lastStatus = status
 		lastErrBody = errBody
@@ -595,11 +606,17 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 		}
 	}
 
-	// If AI Studio key hit 404 on static candidates, dynamically discover latest flash model!
-	if !isVertexExpress && lastStatus == 404 {
-		if discovered := discoverAIStudioFlashModel(ctx, apiKey); discovered != "" {
-			if ans, _, _, err := callModel(discovered); err == nil {
-				return ans, "Google Gemini (" + discovered + ")", nil
+	// 3. Fallback to Vertex AI Express Mode if generativelanguage rejected an AQ. key
+	if strings.HasPrefix(apiKey, "AQ.") {
+		for _, modelID := range candidates {
+			ans, status, errBody, err := callEndpoint(true, modelID)
+			if err == nil {
+				return ans, "Google Vertex AI (" + modelID + ")", nil
+			}
+			lastStatus = status
+			lastErrBody = errBody
+			if status != 404 {
+				break
 			}
 		}
 	}
