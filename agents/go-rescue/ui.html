@@ -210,12 +210,20 @@
     code { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: 12px; color: var(--accent2); }
 
     /* Matrix ChatGPT-Style AI Console */
-    .chat-shell { display: flex; flex-direction: column; height: 70vh; min-height: 480px; }
+    .chat-shell { display: flex; flex-direction: column; height: 72vh; min-height: 500px; transition: height 0.2s ease; }
+    body.chat-focus .header, body.chat-focus #status-line, body.chat-focus .kpi-grid { display: none !important; }
+    body.chat-focus main { padding-top: 14px; padding-bottom: 14px; }
+    body.chat-focus .chat-shell { height: calc(100vh - 44px); min-height: 0; }
     .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 6px; }
     .bubble { padding: 14px 17px; border-radius: 14px; font-size: 13.5px; line-height: 1.6; max-width: 86%; word-wrap: break-word; }
-    .bubble.user { background: var(--accent-dim); border: 1px solid var(--border-strong); align-self: flex-end; box-shadow: var(--glow); }
+    .bubble.user { background: var(--accent-dim); border: 1px solid var(--border-strong); align-self: flex-end; box-shadow: var(--glow); white-space: pre-wrap; }
     .bubble.ai { background: var(--card2); border: 1px solid var(--border); align-self: flex-start; }
-    .bubble-meta { font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--accent); font-weight: 700; margin-bottom: 6px; letter-spacing: 0.6px; text-transform: uppercase; }
+    .bubble-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--accent); font-weight: 700; margin-bottom: 6px; letter-spacing: 0.6px; text-transform: uppercase; }
+    .copy-ans-btn {
+      background: rgba(16, 185, 129, 0.1); color: var(--accent); border: 1px solid var(--border);
+      border-radius: 5px; font-size: 10px; padding: 2px 7px; cursor: pointer; text-transform: none; letter-spacing: 0; font-weight: 600;
+    }
+    .copy-ans-btn:hover { background: var(--accent-dim); border-color: var(--accent); }
     .bubble pre {
       background: #020604; border: 1px solid var(--border); border-radius: 8px;
       padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-family: ui-monospace, Consolas, monospace;
@@ -227,9 +235,22 @@
     }
     .bubble ul { padding-left: 18px; margin: 6px 0; }
     .bubble li { margin: 3px 0; }
-    .composer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .composer { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .composer-box {
+      background: rgba(2, 8, 6, 0.92); border: 1px solid var(--border-strong); border-radius: 12px;
+      padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .composer-box:focus-within { border-color: var(--accent); box-shadow: var(--glow); }
+    .composer-box.drag-over { border-color: var(--accent2); box-shadow: 0 0 0 2px rgba(34,211,238,0.35); background: rgba(16,185,129,0.08); }
+    .composer-box textarea {
+      width: 100%; min-height: 64px; max-height: 260px; resize: vertical;
+      background: transparent; border: none; color: var(--text); font-family: inherit;
+      font-size: 13.5px; line-height: 1.5; outline: none; overflow-y: auto;
+    }
+    .composer-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid rgba(16,185,129,0.16); padding-top: 8px; }
+    .composer-hint { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
     .attach-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); font-size: 12px; width: fit-content; border: 1px solid var(--border-strong); }
-    input, select {
+    input, select, textarea {
       background: rgba(2, 8, 6, 0.9); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 9px 12px; font-size: 13px;
     }
@@ -431,6 +452,7 @@
             <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" style="width:200px;" />
             <button class="btn-primary" id="btn-verify-key" style="padding:8px 12px;" title="Validate and connect API key">✓ Connect</button>
             <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" title="Open official API key page">🔑 Get Key ↗</a>
+            <button class="btn-secondary" id="btn-expand-chat" title="Toggle full-screen focus mode (Esc to exit)">⛶ Expand</button>
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
         </div>
@@ -444,18 +466,25 @@
 
         <div class="chat-messages" id="chat-box">
           <div class="bubble ai">
-            <div class="bubble-meta">JN AI // NEURAL CORE</div>Hello! Welcome to <strong>JN AI</strong> — your portable security, system repair, and offline AI assistant. Ask me anything (cybersecurity, Windows fixes, Excel formulas, coding) or attach a screenshot, PDF, or log file (📎).
+            <div class="bubble-meta"><span>JN AI // NEURAL CORE</span></div>Hello! Welcome to <strong>JN AI</strong> — your portable security, system repair, and offline AI assistant. Ask me anything (cybersecurity, Windows fixes, Excel formulas, coding), paste a screenshot (Ctrl+V / Cmd+V), or attach/drop a PDF or log file (📎).
           </div>
         </div>
 
         <div class="composer">
           <div id="attach-preview" class="hidden"></div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
-            <button class="btn-secondary" id="btn-attach">📎 Attach Image / PDF</button>
-            <input id="chat-input" placeholder="Enter command or ask JN AI anything..." style="flex:1;" />
-            <button class="btn-secondary hidden" id="btn-stop-chat" style="border-color:var(--red); color:var(--red);">■ Stop</button>
-            <button class="btn-primary" id="btn-send-chat">Send ↵</button>
+          <div class="composer-box" id="composer-box">
+            <textarea id="chat-input" rows="2" placeholder="Ask JN AI anything, paste code/logs, or press Ctrl+V / Cmd+V to paste a screenshot..."></textarea>
+            <div class="composer-actions">
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
+                <button class="btn-secondary" id="btn-attach" style="padding:6px 10px; font-size:12px;">📎 Attach Image / PDF</button>
+                <span class="composer-hint">Enter send · Shift+Enter newline · Drag bottom-right corner to resize</span>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <button class="btn-secondary hidden" id="btn-stop-chat" style="border-color:var(--red); color:var(--red); padding:7px 12px;">■ Stop</button>
+                <button class="btn-primary" id="btn-send-chat" style="padding:7px 16px;">Send ↵</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -545,6 +574,7 @@
     }
 
     function switchTab(tab) {
+      if (tab !== "assistant" && typeof setChatFocus === "function") setChatFocus(false);
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
       ["triage", "remediate", "network", "startup", "assistant"].forEach((t) => {
         document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
@@ -861,23 +891,67 @@
       document.getElementById("chat-box").innerHTML = `<div class="bubble ai"><div class="bubble-meta">JN AI // NEURAL CORE</div>New session initialized. How can I help?</div>`;
     });
 
-    document.getElementById("btn-attach").addEventListener("click", () => document.getElementById("chat-file").click());
-    document.getElementById("chat-file").addEventListener("change", (ev) => {
-      const file = ev.target.files[0];
+    function attachFile(file) {
       if (!file) return;
       if (file.size > 8 * 1024 * 1024) return alert("Please attach files under 8 MB.");
       const reader = new FileReader();
       reader.onload = () => {
         const b64 = String(reader.result).split(",")[1] || "";
-        pendingAttachment = { file_name: file.name, mime_type: file.type || "application/octet-stream", data_base64: b64 };
+        const safeName = file.name || `pasted-${Date.now()}.png`;
+        pendingAttachment = { file_name: safeName, mime_type: file.type || "application/octet-stream", data_base64: b64 };
         const prev = document.getElementById("attach-preview");
         prev.classList.remove("hidden");
-        prev.innerHTML = `<span class="attach-chip">📎 ${esc(file.name)} (${Math.round(file.size/1024)} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+        prev.innerHTML = `<span class="attach-chip">📎 ${esc(safeName)} (${Math.max(1, Math.round(file.size/1024))} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
         document.getElementById("rm-att").addEventListener("click", () => {
           pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
         });
       };
       reader.readAsDataURL(file);
+    }
+
+    document.getElementById("btn-attach").addEventListener("click", () => document.getElementById("chat-file").click());
+    document.getElementById("chat-file").addEventListener("change", (ev) => attachFile(ev.target.files[0]));
+
+    // Paste screenshots directly into the textarea (Cmd+V / Ctrl+V)
+    const chatInputEl = document.getElementById("chat-input");
+    const composerBoxEl = document.getElementById("composer-box");
+    function autoGrowChatInput() {
+      chatInputEl.style.height = "auto";
+      chatInputEl.style.height = Math.min(260, Math.max(64, chatInputEl.scrollHeight)) + "px";
+    }
+    chatInputEl.addEventListener("input", autoGrowChatInput);
+    chatInputEl.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) { attachFile(f); e.preventDefault(); break; }
+        }
+      }
+    });
+
+    // Drag & Drop files onto composer or chat history
+    [composerBoxEl, document.getElementById("chat-box")].forEach((zone) => {
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); composerBoxEl.classList.add("drag-over"); });
+      zone.addEventListener("dragleave", () => composerBoxEl.classList.remove("drag-over"));
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        composerBoxEl.classList.remove("drag-over");
+        const f = e.dataTransfer?.files?.[0];
+        if (f) attachFile(f);
+      });
+    });
+
+    // Full-Screen Focus Mode toggle
+    const expandBtn = document.getElementById("btn-expand-chat");
+    function setChatFocus(on) {
+      document.body.classList.toggle("chat-focus", on);
+      expandBtn.textContent = on ? "🗗 Collapse" : "⛶ Expand";
+      expandBtn.classList.toggle("active", on);
+    }
+    expandBtn.addEventListener("click", () => setChatFocus(!document.body.classList.contains("chat-focus")));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("chat-focus")) setChatFocus(false);
     });
 
     document.getElementById("btn-stop-chat").addEventListener("click", () => {
@@ -931,16 +1005,26 @@
         });
         const data = await res.json();
         const replyText = data.answer || data.error || "";
-        a.innerHTML = `<div class="bubble-meta">${esc(data.provider || "JN AI")}</div>${renderMarkdown(replyText)}`;
+        a.innerHTML = `<div class="bubble-meta"><span>${esc(data.provider || "JN AI")}</span><button class="copy-ans-btn" type="button">📋 Copy</button></div>${renderMarkdown(replyText)}`;
+        const copyBtn = a.querySelector(".copy-ans-btn");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(replyText);
+              copyBtn.textContent = "✓ Copied";
+              setTimeout(() => { copyBtn.textContent = "📋 Copy"; }, 1800);
+            } catch {}
+          });
+        }
         if (data.answer) {
           chatHistory.push({ role: "user", content: question || "Analyze attachment" });
           chatHistory.push({ role: "assistant", content: data.answer });
         }
       } catch (err) {
         if (err && err.name === "AbortError") {
-          a.innerHTML = `<div class="bubble-meta">JN AI // STOPPED</div><span style="color:var(--amber);">■ Generation stopped by user.</span>`;
+          a.innerHTML = `<div class="bubble-meta"><span>JN AI // STOPPED</span></div><span style="color:var(--amber);">■ Generation stopped by user.</span>`;
         } else {
-          a.innerHTML = `<div class="bubble-meta">JN AI // ERROR</div>${esc(err?.message || "Request failed")}`;
+          a.innerHTML = `<div class="bubble-meta"><span>JN AI // ERROR</span></div>${esc(err?.message || "Request failed")}`;
         }
       } finally {
         activeChatController = null;
@@ -953,10 +1037,14 @@
     document.getElementById("btn-send-chat").addEventListener("click", () => {
       const inp = document.getElementById("chat-input");
       const q = inp.value; inp.value = "";
+      inp.style.height = "64px";
       sendChat(q);
     });
     document.getElementById("chat-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") document.getElementById("btn-send-chat").click();
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("btn-send-chat").click();
+      }
     });
     document.querySelectorAll(".quick-q").forEach((b) => b.addEventListener("click", () => sendChat(b.dataset.q)));
 
