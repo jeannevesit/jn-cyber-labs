@@ -133,12 +133,46 @@ const AGENT_BINARIES: Record<string, { key: string; filename: string }> = {
 
 const COOKIE_NAME = "jn_ai_session";
 const SESSION_TTL_SEC = 8 * 60 * 60;
+const FLEET_RECORD_TTL_SEC = 30 * 60; // auto-expire machine reports & jobs after 30 min idle
 const HEARTBEAT_WRITE_INTERVAL_MS = 3 * 60 * 1000; // throttle KV heartbeat writes (max 1 per 3 min)
 const SAFE_HOST_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const SAFE_SID_RE = /^[a-f0-9]{32}$/;
 
 function sanitizeHost(raw: string): string {
   const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
   return SAFE_HOST_RE.test(cleaned) ? cleaned : "";
+}
+
+async function hmacHex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  return Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function deriveSessionSyncToken(secret: string, sid: string, exp: number): Promise<string> {
+  const sig = (await hmacHex(secret, `sync:${sid}:${exp}`)).slice(0, 32);
+  return `jn_s_${sid}_${exp}_${sig}`;
+}
+
+async function verifySessionSyncToken(request: Request, secret: string): Promise<{ sid: string; exp: number } | null> {
+  const auth = request.headers.get("Authorization") ?? "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token.startsWith("jn_s_")) return null;
+  const parts = token.slice(5).split("_");
+  if (parts.length !== 3) return null;
+  const [sid, expStr, providedSig] = parts;
+  if (!SAFE_SID_RE.test(sid)) return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() / 1000 > exp) return null;
+  const expectedSig = (await hmacHex(secret, `sync:${sid}:${expStr}`)).slice(0, 32);
+  if (!(await timingSafeStringEqual(providedSig, expectedSig))) return null;
+  return { sid, exp };
 }
 
 function escapeHtml(s: string): string {
@@ -164,51 +198,41 @@ async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
   return crypto.subtle.timingSafeEqual(hashA, hashB);
 }
 
-async function signSessionToken(secret: string, expiresAt: number): Promise<string> {
-  const nonceBytes = new Uint8Array(16);
-  crypto.getRandomValues(nonceBytes);
-  const nonce = Array.from(nonceBytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  const payload = `${expiresAt}.${nonce}`;
-
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  const sigHex = Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${payload}.${sigHex}`;
+async function signSessionToken(secret: string, expiresAt: number): Promise<{ token: string; sid: string }> {
+  const sidBytes = new Uint8Array(16);
+  crypto.getRandomValues(sidBytes);
+  const sid = Array.from(sidBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const payload = `${expiresAt}.${sid}`;
+  const sigHex = await hmacHex(secret, payload);
+  return { token: `${payload}.${sigHex}`, sid };
 }
 
-async function verifySessionCookie(request: Request, secret: string): Promise<boolean> {
+async function verifySessionCookie(request: Request, secret: string): Promise<{ sid: string; exp: number } | null> {
   const cookieHeader = request.headers.get("Cookie") ?? "";
   const match = cookieHeader
     .split(";")
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${COOKIE_NAME}=`));
-  if (!match) return false;
+  if (!match) return null;
 
   const token = match.slice(COOKIE_NAME.length + 1);
   const parts = token.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
 
-  const [expStr, nonce, providedSig] = parts;
+  const [expStr, sid, providedSig] = parts;
   const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() / 1000 > exp) return false;
+  if (!Number.isFinite(exp) || Date.now() / 1000 > exp) return null;
+  if (!SAFE_SID_RE.test(sid)) return null;
 
-  const payload = `${expStr}.${nonce}`;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const expectedBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  const expectedSig = Array.from(new Uint8Array(expectedBuf), (b) => b.toString(16).padStart(2, "0")).join("");
-  return timingSafeStringEqual(providedSig, expectedSig);
+  const payload = `${expStr}.${sid}`;
+  const expectedSig = await hmacHex(secret, payload);
+  if (!(await timingSafeStringEqual(providedSig, expectedSig))) return null;
+  return { sid, exp };
+}
+
+async function purgeSessionFleet(kv: KVNamespace, sid: string): Promise<void> {
+  const listed = await kv.list({ prefix: `fleet:s:${sid}:` });
+  await Promise.all(listed.keys.map((k) => kv.delete(k.name)));
 }
 
 async function verifyBearerToken(request: Request, expectedSecret?: string): Promise<boolean> {
@@ -612,7 +636,7 @@ function renderLoginPage(errorMessage = ""): Response {
   return new Response(html, { status: errorMessage ? 401 : 200, headers: securityHeaders() });
 }
 
-async function renderCommandCenterPage(env: Env, origin: string): Promise<Response> {
+async function renderCommandCenterPage(env: Env, origin: string, session: { sid: string; exp: number }): Promise<Response> {
   const listed = await env.RELEASES_KV.list();
   const metaMap = new Map<string, StoredMeta>();
   for (const entry of listed.keys) {
@@ -646,7 +670,8 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
     })
     .join("");
 
-  const syncTokenEscaped = escapeHtml(env.AGENT_SYNC_TOKEN ?? "");
+  const sessionSyncToken = await deriveSessionSyncToken(env.SESSION_SECRET, session.sid, session.exp);
+  const syncTokenEscaped = escapeHtml(sessionSyncToken);
   const originEscaped = escapeHtml(origin);
 
   const html = `<!DOCTYPE html>
@@ -749,10 +774,10 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
   <div class="wrap">
     <div class="top">
       <div>
-        <div class="kicker">// JN CYBER LABS · CLOUD COMMAND CENTER</div>
+        <div class="kicker">// JN CYBER LABS · PRIVATE ISOLATED SESSION</div>
         <h1>JN AI — Fleet, Remote Fixes &amp; Vault</h1>
       </div>
-      <form method="POST" action="/logout"><button class="logout" type="submit">Lock &amp; Sign Out</button></form>
+      <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
     </div>
 
     <div class="tabs">
@@ -763,8 +788,8 @@ async function renderCommandCenterPage(env: Env, origin: string): Promise<Respon
 
     <section id="tab-fleet" class="panel active">
       <div class="card enroll">
-        <div class="plat">⚡ Instant 1-Line Scan &amp; Connect (No Zip · No Key Pasting · No Gatekeeper)</div>
-        <div class="notes">Pick your OS below, click <strong>Copy</strong>, paste into Terminal (Mac) or PowerShell (Windows), and press Enter. Your machine automatically scans and appears <strong>● ONLINE</strong> below in ~5 seconds with 1-click remote fixes enabled.</div>
+        <div class="plat">🔒 Private Isolated Session · Instant 1-Line Scan &amp; Connect</div>
+        <div class="notes">Only <strong>your current browser session</strong> can see machines connected with this 1-liner. Every user who logs in gets their own private room, and all scan records auto-wipe on <strong>Lock &amp; Wipe Session</strong> or after <strong>30 minutes</strong> of inactivity.</div>
         <div class="row">
           <button class="btn" type="button" onclick="copyOneLiner('mac')">🍎 Copy 1-Line Mac Scan &amp; Connect</button>
           <button class="btn" type="button" onclick="copyOneLiner('win')">🪟 Copy 1-Line Windows Scan &amp; Connect</button>
@@ -1116,12 +1141,15 @@ export default {
       return jsonResponse({ ok: true, id, key: targetMeta.key, sizeBytes: body.byteLength, sha256, uploaded });
     }
 
-    // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Bearer AGENT_SYNC_TOKEN)
+    // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Session-Scoped Bearer Token)
     if (url.pathname.startsWith("/api/agent/")) {
-      if (!(await verifyBearerToken(request, env.AGENT_SYNC_TOKEN))) {
+      if (!env.SESSION_SECRET) return jsonResponse({ error: "Portal not configured" }, 503);
+      const agentSession = await verifySessionSyncToken(request, env.SESSION_SECRET);
+      if (!agentSession) {
         console.warn(JSON.stringify({ event: "agent_auth_denied", path: url.pathname }));
-        return jsonResponse({ error: "Invalid or missing AGENT_SYNC_TOKEN" }, 401);
+        return jsonResponse({ error: "Invalid or expired session sync token. Refresh the portal and copy a fresh 1-liner." }, 401);
       }
+      const sid = agentSession.sid;
 
       if (url.pathname.startsWith("/api/agent/bin/") && request.method === "GET") {
         const binId = url.pathname.slice("/api/agent/bin/".length);
@@ -1157,10 +1185,11 @@ export default {
           report: payload.report,
           history: (payload.history ?? []).slice(-25),
         };
-        await env.RELEASES_KV.put(`fleet:host:${host}`, JSON.stringify(record), {
+        await env.RELEASES_KV.put(`fleet:s:${sid}:host:${host}`, JSON.stringify(record), {
+          expirationTtl: FLEET_RECORD_TTL_SEC,
           metadata: { host, last_seen: record.last_seen, score: payload.report.health_score ?? 0 },
         });
-        console.log(JSON.stringify({ event: "agent_report_synced", host, score: payload.report.health_score }));
+        console.log(JSON.stringify({ event: "agent_report_synced", score: payload.report.health_score }));
         return jsonResponse({ ok: true, host, last_seen: record.last_seen });
       }
 
@@ -1168,8 +1197,7 @@ export default {
         const host = sanitizeHost(url.searchParams.get("host") ?? "");
         if (!host) return jsonResponse({ error: "Valid host query param required" }, 400);
 
-        // Throttled heartbeat update (writes KV at most once every 3 minutes)
-        const hostKey = `fleet:host:${host}`;
+        const hostKey = `fleet:s:${sid}:host:${host}`;
         const hostRaw = await env.RELEASES_KV.get(hostKey);
         if (hostRaw) {
           try {
@@ -1178,6 +1206,7 @@ export default {
               rec.last_seen = new Date().toISOString();
               rec.last_seen_ms = Date.now();
               await env.RELEASES_KV.put(hostKey, JSON.stringify(rec), {
+                expirationTtl: FLEET_RECORD_TTL_SEC,
                 metadata: { host, last_seen: rec.last_seen, score: rec.report?.health_score ?? 0 },
               });
             }
@@ -1186,7 +1215,7 @@ export default {
           }
         }
 
-        const jobsRaw = await env.RELEASES_KV.get(`fleet:jobs:${host}`);
+        const jobsRaw = await env.RELEASES_KV.get(`fleet:s:${sid}:jobs:${host}`);
         const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
         const pending = allJobs.filter((j) => j.status === "pending");
         return jsonResponse({ host, jobs: pending });
@@ -1203,7 +1232,7 @@ export default {
         const jobId = String(body.job_id ?? "").trim();
         if (!host || !jobId) return jsonResponse({ error: "host and job_id required" }, 400);
 
-        const jobsKey = `fleet:jobs:${host}`;
+        const jobsKey = `fleet:s:${sid}:jobs:${host}`;
         const jobsRaw = await env.RELEASES_KV.get(jobsKey);
         const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
         const target = allJobs.find((j) => j.id === jobId);
@@ -1214,15 +1243,17 @@ export default {
         target.output = String(body.output ?? "").slice(0, 4000);
         if (body.error_hint) target.error_hint = String(body.error_hint).slice(0, 500);
 
-        await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)));
-        console.log(JSON.stringify({ event: "agent_job_finished", host, job_id: jobId, status: target.status }));
+        await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)), {
+          expirationTtl: FLEET_RECORD_TTL_SEC,
+        });
+        console.log(JSON.stringify({ event: "agent_job_finished", job_id: jobId, status: target.status }));
         return jsonResponse({ ok: true, job: target });
       }
 
       return jsonResponse({ error: "Not found" }, 404);
     }
 
-    // 3. Operator Portal Authentication (PORTAL_PASSWORD + signed cookie)
+    // 3. Operator Portal Authentication (PORTAL_PASSWORD + isolated per-session signed cookie)
     if (!env.PORTAL_PASSWORD || !env.SESSION_SECRET) {
       console.error(JSON.stringify({ event: "misconfigured_secrets" }));
       return new Response("Portal password is being configured. Please check back shortly.", {
@@ -1244,13 +1275,17 @@ export default {
         return renderLoginPage("Invalid password.");
       }
       const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
-      const token = await signSessionToken(env.SESSION_SECRET, exp);
+      const { token } = await signSessionToken(env.SESSION_SECRET, exp);
       const cookie = `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SEC}`;
       console.log(JSON.stringify({ event: "login_success" }));
       return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": cookie } });
     }
 
     if (url.pathname === "/logout" && request.method === "POST") {
+      const existingSession = await verifySessionCookie(request, env.SESSION_SECRET);
+      if (existingSession) {
+        await purgeSessionFleet(env.RELEASES_KV, existingSession.sid);
+      }
       return new Response(null, {
         status: 303,
         headers: {
@@ -1260,27 +1295,29 @@ export default {
       });
     }
 
-    const authenticated = await verifySessionCookie(request, env.SESSION_SECRET);
-    if (!authenticated) {
+    const session = await verifySessionCookie(request, env.SESSION_SECRET);
+    if (!session) {
       if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/api/")) {
         return jsonResponse({ error: "Authentication required" }, 401);
       }
       return renderLoginPage();
     }
+    const sid = session.sid;
 
-    // 4. Operator Dashboard & API Routes
+    // 4. Operator Dashboard & Session-Isolated API Routes
     if (url.pathname === "/" && request.method === "GET") {
-      return renderCommandCenterPage(env, url.origin);
+      return renderCommandCenterPage(env, url.origin, session);
     }
 
     if (url.pathname === "/api/fleet" && request.method === "GET") {
-      const hostList = await env.RELEASES_KV.list({ prefix: "fleet:host:" });
+      const prefix = `fleet:s:${sid}:host:`;
+      const hostList = await env.RELEASES_KV.list({ prefix });
       const hosts = await Promise.all(
         hostList.keys.map(async (k) => {
-          const hostName = k.name.slice("fleet:host:".length);
+          const hostName = k.name.slice(prefix.length);
           const [rawHost, rawJobs] = await Promise.all([
             env.RELEASES_KV.get(k.name),
-            env.RELEASES_KV.get(`fleet:jobs:${hostName}`),
+            env.RELEASES_KV.get(`fleet:s:${sid}:jobs:${hostName}`),
           ]);
           if (!rawHost) return null;
           const rec = JSON.parse(rawHost) as FleetHostRecord;
@@ -1305,8 +1342,8 @@ export default {
       const kind = body.kind === "rescan" ? "rescan" : body.kind === "remediate" ? "remediate" : null;
       if (!host || !kind) return jsonResponse({ error: "Valid host and kind (rescan|remediate) required" }, 400);
 
-      const hostRaw = await env.RELEASES_KV.get(`fleet:host:${host}`);
-      if (!hostRaw) return jsonResponse({ error: "Host not registered" }, 404);
+      const hostRaw = await env.RELEASES_KV.get(`fleet:s:${sid}:host:${host}`);
+      if (!hostRaw) return jsonResponse({ error: "Host not registered in this session" }, 404);
       const hostRec = JSON.parse(hostRaw) as FleetHostRecord;
 
       let title = "Remote Full Scan";
@@ -1320,7 +1357,7 @@ export default {
         title = allowed.title;
       }
 
-      const jobsKey = `fleet:jobs:${host}`;
+      const jobsKey = `fleet:s:${sid}:jobs:${host}`;
       const jobsRaw = await env.RELEASES_KV.get(jobsKey);
       const allJobs: FleetJob[] = jobsRaw ? (JSON.parse(jobsRaw) as FleetJob[]) : [];
       const job: FleetJob = {
@@ -1333,8 +1370,10 @@ export default {
         created_at: new Date().toISOString(),
       };
       allJobs.unshift(job);
-      await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)));
-      console.log(JSON.stringify({ event: "operator_job_queued", host, kind, action_id: actionId }));
+      await env.RELEASES_KV.put(jobsKey, JSON.stringify(allJobs.slice(0, 40)), {
+        expirationTtl: FLEET_RECORD_TTL_SEC,
+      });
+      console.log(JSON.stringify({ event: "operator_job_queued", kind, action_id: actionId }));
       return jsonResponse({ ok: true, job });
     }
 
@@ -1342,8 +1381,8 @@ export default {
       const host = sanitizeHost(url.searchParams.get("host") ?? "");
       if (!host) return jsonResponse({ error: "Valid host required" }, 400);
       await Promise.all([
-        env.RELEASES_KV.delete(`fleet:host:${host}`),
-        env.RELEASES_KV.delete(`fleet:jobs:${host}`),
+        env.RELEASES_KV.delete(`fleet:s:${sid}:host:${host}`),
+        env.RELEASES_KV.delete(`fleet:s:${sid}:jobs:${host}`),
       ]);
       return jsonResponse({ ok: true, removed: host });
     }
