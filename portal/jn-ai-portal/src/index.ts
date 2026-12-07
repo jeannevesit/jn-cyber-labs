@@ -594,8 +594,8 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
-      : "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none';",
+      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
+      : "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
 }
@@ -1427,6 +1427,9 @@ function renderLoginPage(errorMessage = ""): Response {
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1560,6 +1563,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1891,6 +1897,155 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       .verdict-title { font-size: 18px; }
       .toast { left: 12px; right: 12px; bottom: 14px; text-align: center; }
     }
+
+    /* Executive Obsidian + Emerald Contrast & Typography Upgrade + Clean Light Theme */
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 72% 0%, #0A241A 0%, #070B09 48%, #040706 100%);
+      color: #F8FAFC;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, .hero-title, .title {
+      font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: -0.02em;
+      color: #F8FAFC;
+    }
+    code, .kicker, .plat, .cmd, .inp, .rain-toggle, .pill {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    #matrix-canvas { opacity: 0.10; }
+    .top {
+      background: rgba(11, 16, 14, 0.86);
+      border-color: rgba(16, 185, 129, 0.24);
+    }
+    .tab {
+      background: rgba(11, 16, 14, 0.86);
+      color: #CBD5E1;
+      border-color: rgba(148, 163, 184, 0.22);
+    }
+    .card {
+      background: rgba(11, 16, 14, 0.90) !important;
+      border-color: rgba(16, 185, 129, 0.24);
+    }
+    .hero-3d {
+      background: linear-gradient(145deg, rgba(11, 20, 16, 0.92), rgba(7, 11, 9, 0.96));
+    }
+    .title { font-size: 16.5px; line-height: 1.32; }
+    .notes { font-size: 14px; color: #CBD5E1; line-height: 1.55; }
+    .notes strong { color: #F8FAFC; }
+    .muted { color: #94A3B8; font-size: 12.5px; line-height: 1.45; }
+    .inp {
+      background: rgba(5, 9, 8, 0.95);
+      color: #F8FAFC;
+      border-color: rgba(148, 163, 184, 0.28);
+    }
+    .inp:focus { outline: none; border-color: #10B981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16); }
+
+    /* Clean Light / Daylight Mode (1-Click Accessible Theme) */
+    body.theme-light {
+      background: radial-gradient(circle at 75% 0%, #E6F6EF 0%, #F4F7F6 46%, #EDF2F0 100%);
+      color: #0F172A;
+    }
+    body.theme-light #matrix-canvas,
+    body.theme-light .cyber-grid { opacity: 0 !important; }
+    body.theme-light .ambient-orb { opacity: 0.08; }
+    body.theme-light h1,
+    body.theme-light .hero-title,
+    body.theme-light .title,
+    body.theme-light .notes strong { color: #0F172A; }
+    body.theme-light .kicker,
+    body.theme-light .plat { color: #059669; }
+    body.theme-light .notes { color: #334155; }
+    body.theme-light .muted { color: #475569; }
+    body.theme-light .top {
+      background: rgba(255, 255, 255, 0.92);
+      border-color: rgba(15, 23, 42, 0.1);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+    body.theme-light .card {
+      background: #FFFFFF !important;
+      border-color: rgba(15, 23, 42, 0.1) !important;
+      box-shadow: 0 8px 26px rgba(15, 23, 42, 0.06) !important;
+    }
+    body.theme-light .hero-3d {
+      background: linear-gradient(145deg, #FFFFFF, #F0FDF7);
+      border-color: rgba(5, 150, 105, 0.24);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.07);
+    }
+    body.theme-light .tab {
+      background: #FFFFFF;
+      color: #334155;
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    body.theme-light .tab:hover { color: #0F172A; border-color: #059669; }
+    body.theme-light .tab.active {
+      background: linear-gradient(135deg, #059669, #10B981);
+      color: #FFFFFF;
+      border-color: #059669;
+    }
+    body.theme-light .dl,
+    body.theme-light .btn {
+      background: linear-gradient(135deg, #059669, #10B981);
+      color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(5, 150, 105, 0.22);
+    }
+    body.theme-light .btn.sec,
+    body.theme-light .rain-toggle {
+      background: #ECFDF5;
+      color: #047857;
+      border-color: rgba(5, 150, 105, 0.32);
+    }
+    body.theme-light .rain-toggle.off {
+      background: #F1F5F9;
+      color: #475569;
+      border-color: #CBD5E1;
+    }
+    body.theme-light .logout {
+      background: #FEF2F2;
+      color: #DC2626;
+      border-color: rgba(220, 38, 38, 0.28);
+    }
+    body.theme-light .inp,
+    body.theme-light .ai-composer-box,
+    body.theme-light .box-inner,
+    body.theme-light .kpi,
+    body.theme-light .cmd {
+      background: #F8FAFC !important;
+      color: #0F172A !important;
+      border-color: #CBD5E1 !important;
+    }
+    body.theme-light .ai-composer-box textarea { color: #0F172A !important; }
+    body.theme-light .ai-shell {
+      background: #FFFFFF !important;
+      border-color: rgba(15, 23, 42, 0.12) !important;
+    }
+    body.theme-light .ai-bubble.bot {
+      background: #F8FAFC !important;
+      color: #0F172A !important;
+      border-color: #E2E8F0 !important;
+    }
+    body.theme-light .ai-bubble.user {
+      background: #ECFDF5 !important;
+      color: #064E3B !important;
+      border-color: rgba(5, 150, 105, 0.3) !important;
+    }
+    body.theme-light .pill.online {
+      background: #ECFDF5;
+      color: #047857;
+      border-color: rgba(5, 150, 105, 0.35);
+    }
+    body.theme-light .toast {
+      background: #0F172A;
+      color: #F8FAFC;
+      border-color: #10B981;
+    }
+    body.theme-light #pwaInstallHint {
+      background: #F0FDF7 !important;
+      color: #0F172A !important;
+      border-color: rgba(5, 150, 105, 0.35) !important;
+    }
+    body.theme-light code { color: #0369A1; }
   </style>
 </head>
 <body>
@@ -1912,6 +2067,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       </div>
       <div class="row" style="gap:8px;">
         <button class="rain-toggle" id="btnInstallPwa" type="button" onclick="installPwaApp()" style="display:none; border-color:rgba(16,185,129,0.55); color:#34D399;">📲 Install App</button>
+        <button class="rain-toggle" id="btnThemeMode" type="button" onclick="toggleThemeMode()">☀️ Light</button>
         <button class="rain-toggle" id="btnMatrixRain" type="button" onclick="toggleMatrixRain()">Matrix Rain: ON</button>
         <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
       </div>
@@ -2988,6 +3144,30 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         b.textContent = matrixRainOn ? 'Matrix Rain: ON' : 'Matrix Rain: OFF';
         b.classList.toggle('off', !matrixRainOn);
       }
+    }
+
+    function applyThemeMode(mode) {
+      const isLight = mode === 'light';
+      document.body.classList.toggle('theme-light', isLight);
+      const tb = document.getElementById('btnThemeMode');
+      if (tb) tb.textContent = isLight ? '🌙 Matrix' : '☀️ Light';
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', isLight ? '#F4F7F6' : '#070B09');
+    }
+    function toggleThemeMode() {
+      const next = document.body.classList.contains('theme-light') ? 'dark' : 'light';
+      applyThemeMode(next);
+      try { localStorage.setItem('jn_ai_theme', next); } catch {}
+    }
+    try {
+      const savedTheme = localStorage.getItem('jn_ai_theme');
+      if (savedTheme === 'light') applyThemeMode('light');
+    } catch {}
+    if (window.matchMedia && window.matchMedia('(max-width: 860px)').matches) {
+      matrixRainOn = false;
+      document.body.classList.add('rain-off');
+      const rb = document.getElementById('btnMatrixRain');
+      if (rb) { rb.textContent = 'Matrix Rain: OFF'; rb.classList.add('off'); }
     }
 
     // Portal Direct AI Chat (Meta Llama 3.1 + Vision via /api/chat)
