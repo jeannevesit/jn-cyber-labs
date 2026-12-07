@@ -1796,7 +1796,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         <div class="row" style="justify-content:space-between; padding-bottom:10px; border-bottom:1px solid rgba(16,185,129,0.22);">
           <div class="row" style="gap:8px;">
             <strong style="font-size:16px;">JN AI Assistant</strong>
-            <span class="pill online">● Meta Llama 3.1 + Vision</span>
+            <span class="pill online" id="portalModelPill">● Meta Llama 3.1 + Vision (Free)</span>
             <span class="pill low" id="portalQuotaPill">25 / 25 msgs/hr</span>
           </div>
           <div class="row" style="gap:8px;">
@@ -1806,12 +1806,27 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
           </div>
         </div>
-        <details style="margin:6px 0 4px;">
-          <summary style="cursor:pointer; font-size:11.5px; color:#7EA592;">⚡ Search &amp; Scale Options (Active: <strong>${escapeHtml(serverSearchProvider)}</strong> · 30m Edge Cache · Optional Serper / Tavily / BYOK Gemini Key)</summary>
+
+        <div class="row" style="margin:8px 0 4px; padding:8px 10px; border-radius:10px; background:rgba(2,10,7,0.72); border:1px solid rgba(16,185,129,0.22); gap:8px;">
+          <select id="portalAiProvider" class="inp" style="flex:0 0 auto; min-width:235px; padding:7px 10px; font-size:12px;" onchange="onPortalProviderChange()">
+            <option value="llama">Free Meta Llama 3.1 (Built-in)</option>
+            <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
+            <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
+            <option value="claude">Anthropic Claude Sonnet (Your Key)</option>
+          </select>
+          <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Paste your Gemini, OpenAI, or Claude API key for unlimited chat" style="padding:7px 10px; font-size:12px;" />
+          <button class="btn sm" type="button" id="btnVerifyPortalKey" onclick="verifyPortalAiKey()">✓ Connect Key</button>
+          <a id="btnGetPortalKey" class="btn sec sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:none;">🔑 Get Key ↗</a>
+        </div>
+        <div id="portalKeyBanner" style="display:none; font-family:ui-monospace,monospace; font-size:11.5px; padding:6px 10px; border-radius:8px; margin-bottom:4px;"></div>
+
+        <details style="margin:2px 0 6px;">
+          <summary style="cursor:pointer; font-size:11.5px; color:#7EA592;">🌐 Optional: Live Web Search Keys for Free Llama (Active: <strong>${escapeHtml(serverSearchProvider)}</strong> · 30m Edge Cache)</summary>
           <div class="row" style="margin-top:8px; gap:8px;">
-            <input id="portalSerperKey" class="inp" type="password" placeholder="Optional Serper.dev Key (Real Google Search · 2,500 free)" style="min-width:180px;" />
-            <input id="portalTavilyKey" class="inp" type="password" placeholder="Optional Tavily Key (1,000/mo free)" style="min-width:180px;" />
-            <input id="portalByokKey" class="inp" type="password" placeholder="Optional BYOK Gemini Key (AIza… unlimited)" style="min-width:180px;" />
+            <input id="portalSerperKey" class="inp" type="password" placeholder="Serper.dev API Key (Real Google Search · 2,500 free)" style="padding:7px 10px; font-size:12px;" />
+            <a class="btn sec sm" href="https://serper.dev" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Serper ↗</a>
+            <input id="portalTavilyKey" class="inp" type="password" placeholder="Tavily API Key (AI Web Search · 1,000/mo free)" style="padding:7px 10px; font-size:12px;" />
+            <a class="btn sec sm" href="https://app.tavily.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Tavily ↗</a>
           </div>
         </details>
 
@@ -2779,6 +2794,92 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
     }
 
+    const portalKeyLinks = {
+      gemini: { url: 'https://aistudio.google.com/apikey', label: '🔑 Get Gemini Key ↗', ph: 'Paste your Google Gemini API key (AIza...)' },
+      openai: { url: 'https://platform.openai.com/api-keys', label: '🔑 Get OpenAI Key ↗', ph: 'Paste your OpenAI API key (sk-...)' },
+      claude: { url: 'https://console.anthropic.com/settings/keys', label: '🔑 Get Claude Key ↗', ph: 'Paste your Anthropic Claude API key (sk-ant-...)' },
+    };
+
+    function onPortalProviderChange() {
+      const sel = document.getElementById('portalAiProvider');
+      const inp = document.getElementById('portalByokKey');
+      const link = document.getElementById('btnGetPortalKey');
+      const pill = document.getElementById('portalModelPill');
+      const qp = document.getElementById('portalQuotaPill');
+      if (!sel || !inp || !link) return;
+      const p = sel.value;
+      const meta = portalKeyLinks[p];
+      if (meta) {
+        inp.placeholder = meta.ph;
+        link.href = meta.url;
+        link.textContent = meta.label;
+        link.style.display = 'inline-flex';
+        if (inp.value.trim()) {
+          if (qp) qp.textContent = '∞ Unlimited (Your Key)';
+        }
+      } else {
+        inp.placeholder = 'Optional: Paste your Gemini, OpenAI, or Claude API key for unlimited chat';
+        link.style.display = 'none';
+        if (pill) pill.textContent = '● Meta Llama 3.1 + Vision (Free)';
+      }
+    }
+
+    async function verifyPortalAiKey() {
+      const sel = document.getElementById('portalAiProvider');
+      const inp = document.getElementById('portalByokKey');
+      const btn = document.getElementById('btnVerifyPortalKey');
+      const ban = document.getElementById('portalKeyBanner');
+      const pill = document.getElementById('portalModelPill');
+      const qp = document.getElementById('portalQuotaPill');
+      const key = (inp?.value || '').trim();
+      if (!ban) return;
+      ban.style.display = 'block';
+      if (!key) {
+        ban.style.background = 'rgba(248,113,113,0.12)'; ban.style.border = '1px solid rgba(248,113,113,0.4)'; ban.style.color = '#F87171';
+        ban.textContent = '✕ Paste your Gemini, OpenAI, or Claude API key first.';
+        return;
+      }
+      // Auto-detect provider from key prefix if still on llama
+      let provider = sel ? sel.value : 'llama';
+      if (provider === 'llama') {
+        if (key.startsWith('sk-ant-')) provider = 'claude';
+        else if (key.startsWith('sk-')) provider = 'openai';
+        else provider = 'gemini';
+        if (sel) { sel.value = provider; onPortalProviderChange(); }
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
+      ban.style.background = 'rgba(16,185,129,0.12)'; ban.style.border = '1px solid rgba(16,185,129,0.35)'; ban.style.color = '#34D399';
+      ban.textContent = '⏳ Verifying your ' + provider.toUpperCase() + ' API key (kept in browser memory only)…';
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: 'Reply with OK only.' }],
+            web_search: false,
+            ai_provider: provider,
+            byok_key: key,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Invalid API key');
+        ban.style.background = 'rgba(16,185,129,0.16)'; ban.style.border = '1px solid rgba(16,185,129,0.5)'; ban.style.color = '#34D399';
+        ban.textContent = '✓ Connected: ' + (data.model || provider.toUpperCase()) + ' — Unlimited mode active (never stored on server).';
+        if (pill) pill.textContent = '● ' + (data.model || provider.toUpperCase());
+        if (qp) qp.textContent = '∞ Unlimited (Your Key)';
+        showToast('API key connected!');
+      } catch (e) {
+        ban.style.background = 'rgba(248,113,113,0.12)'; ban.style.border = '1px solid rgba(248,113,113,0.45)'; ban.style.color = '#F87171';
+        ban.textContent = '✕ Key verification failed: ' + e.message;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✓ Connect Key'; }
+      }
+    }
+
+    document.getElementById('portalByokKey')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); verifyPortalAiKey(); }
+    });
+
     function resetPortalChat() {
       portalChatHistory = [];
       clearPortalAttachment();
@@ -2817,6 +2918,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           { role: 'user', content: userPrompt },
         ];
         const webOn = Boolean(document.getElementById('portalWebSearch')?.checked);
+        const aiProvider = document.getElementById('portalAiProvider')?.value || 'llama';
         const serperKey = (document.getElementById('portalSerperKey')?.value || '').trim();
         const tavilyKey = (document.getElementById('portalTavilyKey')?.value || '').trim();
         const byokKey = (document.getElementById('portalByokKey')?.value || '').trim();
@@ -2826,6 +2928,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           body: JSON.stringify({
             messages: msgs,
             web_search: webOn,
+            ai_provider: aiProvider,
             serper_key: serperKey,
             tavily_key: tavilyKey,
             byok_key: byokKey,
@@ -3260,6 +3363,7 @@ export default {
         messages?: Array<{ role?: string; content?: string }>;
         image_data_url?: string;
         web_search?: boolean;
+        ai_provider?: string;
         serper_key?: string;
         tavily_key?: string;
         byok_key?: string;
@@ -3282,8 +3386,19 @@ export default {
       }
 
       const byokKey = String(body.byok_key ?? "").trim();
+      let aiProvider = String(body.ai_provider ?? "llama").trim().toLowerCase();
+      if (byokKey && aiProvider === "llama") {
+        if (byokKey.startsWith("sk-ant-")) aiProvider = "claude";
+        else if (byokKey.startsWith("sk-")) aiProvider = "openai";
+        else aiProvider = "gemini";
+      }
+      if ((aiProvider === "gemini" || aiProvider === "openai" || aiProvider === "claude") && !byokKey) {
+        return jsonResponse({ error: `Please paste your ${aiProvider.toUpperCase()} API key above (or switch back to Free Meta Llama 3.1).` }, 400);
+      }
+
       const sessionSerper = String(body.serper_key ?? "").trim();
       const sessionTavily = String(body.tavily_key ?? "").trim();
+      const imageDataUrl = String(body.image_data_url ?? "").trim();
 
       // Enforce per-session rate limit ONLY on shared free Llama usage (BYOK users pay their own key -> $0 server cost!)
       let rl = { allowed: true, remaining: CHAT_LIMIT_PER_HOUR, limit: CHAT_LIMIT_PER_HOUR, retryAfterSec: 0 };
@@ -3292,7 +3407,7 @@ export default {
         if (!rl.allowed) {
           return jsonResponse(
             {
-              error: `Session rate limit reached (${rl.limit} free messages/hour). Wait ${Math.ceil(rl.retryAfterSec / 60)} min or paste your own Gemini API key in Search & Scale Options for unlimited chat.`,
+              error: `Session rate limit reached (${rl.limit} free messages/hour). Wait ${Math.ceil(rl.retryAfterSec / 60)} min or paste your own Gemini / OpenAI / Claude API key above for unlimited chat.`,
               retry_after_sec: rl.retryAfterSec,
             },
             429,
@@ -3300,9 +3415,9 @@ export default {
         }
       }
 
-      // Smart Web Router + 30-Min Edge Cache + Serper Google / Tavily / Fallback
+      // Smart Web Router + 30-Min Edge Cache (skip for Gemini BYOK since Gemini has built-in Google Search Grounding!)
       let webInfo = { context: "", source: "skipped", cached: false };
-      if (body.web_search !== false) {
+      if (body.web_search !== false && !(byokKey && aiProvider === "gemini")) {
         const lastUser = [...userMsgs].reverse().find((m) => m.role === "user");
         if (lastUser) {
           webInfo = await fetchSmartWebContext(lastUser.content, env, sessionSerper, sessionTavily, sid);
@@ -3316,9 +3431,18 @@ export default {
         ". Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." +
         webInfo.context;
 
-      // Optional BYOK Gemini route (with Google Search grounding if user brings their own Gemini key!)
-      if (byokKey.startsWith("AIza")) {
+      // BYOK 1: Google Gemini 2.5 Flash (+ built-in Google Search Grounding & Vision)
+      if (byokKey && aiProvider === "gemini") {
         try {
+          const contents = userMsgs.map((m, idx) => {
+            const parts: Array<Record<string, unknown>> = [{ text: m.content }];
+            if (idx === userMsgs.length - 1 && imageDataUrl.startsWith("data:image/")) {
+              const comma = imageDataUrl.indexOf(",");
+              const mime = imageDataUrl.slice(5, imageDataUrl.indexOf(";"));
+              if (comma > 0 && mime) parts.unshift({ inline_data: { mime_type: mime, data: imageDataUrl.slice(comma + 1) } });
+            }
+            return { role: m.role === "assistant" ? "model" : "user", parts };
+          });
           const gemRes = await fetch(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(byokKey),
             {
@@ -3326,10 +3450,7 @@ export default {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 system_instruction: { parts: [{ text: sysPrompt }] },
-                contents: userMsgs.map((m) => ({
-                  role: m.role === "assistant" ? "model" : "user",
-                  parts: [{ text: m.content }],
-                })),
+                contents,
                 tools: body.web_search !== false ? [{ google_search: {} }] : undefined,
               }),
             },
@@ -3344,13 +3465,103 @@ export default {
           }
           return jsonResponse({
             ok: true,
-            model: "Gemini 2.5 Flash (BYOK)",
+            model: "Gemini 2.5 Flash (Your Key)",
             answer: gemText,
             web_source: body.web_search !== false ? "Google Search Grounding" : "skipped",
             cached: false,
           });
         } catch (err) {
           return jsonResponse({ error: err instanceof Error ? err.message : "BYOK Gemini failed" }, 502);
+        }
+      }
+
+      // BYOK 2: OpenAI GPT-4o-mini (+ Vision)
+      if (byokKey && aiProvider === "openai") {
+        try {
+          const oaMsgs: Array<Record<string, unknown>> = [{ role: "system", content: sysPrompt }];
+          userMsgs.forEach((m, idx) => {
+            if (idx === userMsgs.length - 1 && imageDataUrl.startsWith("data:image/")) {
+              oaMsgs.push({
+                role: "user",
+                content: [
+                  { type: "text", text: m.content },
+                  { type: "image_url", image_url: { url: imageDataUrl } },
+                ],
+              });
+            } else {
+              oaMsgs.push({ role: m.role, content: m.content });
+            }
+          });
+          const oaRes = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + byokKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ model: "gpt-4o-mini", messages: oaMsgs, max_tokens: 1000 }),
+          });
+          const oaJson = (await oaRes.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            error?: { message?: string };
+          };
+          const oaText = String(oaJson.choices?.[0]?.message?.content ?? "").trim();
+          if (!oaRes.ok || !oaText) {
+            return jsonResponse({ error: oaJson.error?.message || `OpenAI API returned HTTP ${oaRes.status}` }, 502);
+          }
+          return jsonResponse({
+            ok: true,
+            model: "OpenAI GPT-4o-mini (Your Key)",
+            answer: oaText,
+            web_source: webInfo.source,
+            cached: webInfo.cached,
+          });
+        } catch (err) {
+          return jsonResponse({ error: err instanceof Error ? err.message : "BYOK OpenAI failed" }, 502);
+        }
+      }
+
+      // BYOK 3: Anthropic Claude Sonnet (+ Vision)
+      if (byokKey && aiProvider === "claude") {
+        try {
+          const clMsgs = userMsgs.map((m, idx) => {
+            if (idx === userMsgs.length - 1 && imageDataUrl.startsWith("data:image/")) {
+              const comma = imageDataUrl.indexOf(",");
+              const mime = imageDataUrl.slice(5, imageDataUrl.indexOf(";"));
+              if (comma > 0 && mime) {
+                return {
+                  role: "user",
+                  content: [
+                    { type: "image", source: { type: "base64", media_type: mime, data: imageDataUrl.slice(comma + 1) } },
+                    { type: "text", text: m.content },
+                  ],
+                };
+              }
+            }
+            return { role: m.role, content: m.content };
+          });
+          const clRes = await fetch("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            headers: {
+              "x-api-key": byokKey,
+              "anthropic-version": "2023-06-01",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ model: "claude-3-5-sonnet-latest", max_tokens: 1000, system: sysPrompt, messages: clMsgs }),
+          });
+          const clJson = (await clRes.json()) as {
+            content?: Array<{ text?: string }>;
+            error?: { message?: string };
+          };
+          const clText = String(clJson.content?.[0]?.text ?? "").trim();
+          if (!clRes.ok || !clText) {
+            return jsonResponse({ error: clJson.error?.message || `Claude API returned HTTP ${clRes.status}` }, 502);
+          }
+          return jsonResponse({
+            ok: true,
+            model: "Claude Sonnet (Your Key)",
+            answer: clText,
+            web_source: webInfo.source,
+            cached: webInfo.cached,
+          });
+        } catch (err) {
+          return jsonResponse({ error: err instanceof Error ? err.message : "BYOK Claude failed" }, 502);
         }
       }
 
@@ -3369,7 +3580,6 @@ export default {
         if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
         return "";
       };
-      const imageDataUrl = String(body.image_data_url ?? "").trim();
       try {
         if (imageDataUrl.startsWith("data:image/")) {
           try {
