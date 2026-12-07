@@ -1695,6 +1695,16 @@ function renderLoginPage(env: Env, errorMessage = ""): Response {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#070B09" />
+  <meta name="description" content="Free defensive security & AI hub: scam SMS & screenshot detector, shortened link unroller, safe QR scanner, private password & email breach check, and built-in free AI assistant." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://ai.jeannevesit.com/" />
+  <meta property="og:title" content="JN AI — Free Security &amp; AI Hub" />
+  <meta property="og:description" content="Check suspicious SMS &amp; WhatsApp messages, unroll shortened links, inspect QR codes safely, check password &amp; email breaches privately, and chat with free AI." />
+  <meta property="og:image" content="https://ai.jeannevesit.com/og-card.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="JN AI — Free Security &amp; AI Hub" />
+  <meta name="twitter:description" content="Scam detector, link unroller, safe QR scanner, private breach checks &amp; free AI. Zero-knowledge Guest Mode." />
+  <meta name="twitter:image" content="https://ai.jeannevesit.com/og-card.svg" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -1729,12 +1739,60 @@ function renderLoginPage(env: Env, errorMessage = ""): Response {
       background: radial-gradient(circle, #10B981, transparent 70%);
       top: -120px; right: -80px;
     }
+    .entry-shell {
+      position: relative; z-index: 2; width: 100%; max-width: 940px;
+      display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 22px; align-items: stretch;
+    }
     .box {
-      position: relative; z-index: 2; width: 100%; max-width: 440px;
+      position: relative; z-index: 2; width: 100%;
       background: rgba(11, 16, 14, 0.92);
       backdrop-filter: blur(20px);
-      border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 20px; padding: 28px;
+      border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 20px; padding: 26px;
       box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65), 0 0 40px rgba(16, 185, 129, 0.12), inset 0 1px 0 rgba(52, 211, 153, 0.22);
+    }
+    .preview-card {
+      background: rgba(11, 16, 14, 0.84);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 20px; padding: 24px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.55);
+    }
+    .demo-box {
+      background: rgba(5, 10, 8, 0.92); border: 1px solid rgba(248, 113, 113, 0.36);
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .demo-sms {
+      font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: #E2E8F0;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 9px; padding: 9px 11px; line-height: 1.5;
+    }
+    .demo-verdict {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 11px; border-radius: 9px;
+      background: rgba(127, 29, 29, 0.3); border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #FCA5A5; font-size: 12.5px; font-weight: 700;
+    }
+    .demo-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .demo-flag {
+      font-size: 11px; padding: 3px 8px; border-radius: 999px;
+      background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.35); color: #FECACA;
+    }
+    .trust-grid { display: flex; flex-direction: column; gap: 9px; }
+    .trust-row {
+      display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 11px;
+      background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.18);
+      font-size: 12.5px; color: #CBD5E1; line-height: 1.45;
+    }
+    .trust-row svg { flex-shrink: 0; margin-top: 2px; color: #34D399; }
+    .trust-row strong { color: #F8FAFC; }
+    .privacy-foot {
+      margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; color: #94A3B8;
+    }
+    .privacy-foot a { color: #34D399; text-decoration: none; font-weight: 600; }
+    .privacy-foot a:hover { text-decoration: underline; }
+    @media (max-width: 860px) {
+      .entry-shell { grid-template-columns: 1fr; max-width: 460px; }
     }
     .shield { width: 44px; height: 44px; margin-bottom: 12px; filter: drop-shadow(0 0 14px rgba(16,185,129,0.45)); }
     .kicker { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; color: #34D399; letter-spacing: 1px; margin-bottom: 6px; }
@@ -1783,38 +1841,89 @@ function renderLoginPage(env: Env, errorMessage = ""): Response {
 <body>
   <div class="grid-bg"></div>
   <div class="orb"></div>
-  <div class="box">
-    <svg class="shield" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
-      <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
-    <div class="kicker">// JN CYBER LABS · FREE SECURITY &amp; AI HUB</div>
-    <h1>JN AI — Security &amp; AI Hub</h1>
-    <p>Scam &amp; phishing camera detector, safe QR scanner, private password breach check, website auditor, and built-in free AI assistant.</p>
-    ${errHtml}
-    <form method="POST" action="/auth/guest">
-      ${turnstileBox}
-      <button class="btn-primary" type="submit">🛡️ Enter Free (No Account Needed)</button>
-    </form>
+  <div class="entry-shell">
+    <div class="box">
+      <svg class="shield" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
+        <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="kicker">// SECURITY &amp; AI TOOLKIT · FREE ACCESS</div>
+      <h1>JN AI — Security &amp; AI Hub</h1>
+      <p>Detect scam texts &amp; screenshots, unroll shortened links, inspect QR codes safely, check password &amp; email breaches privately, and chat with free AI.</p>
+      ${errHtml}
+      <form method="POST" action="/auth/guest">
+        ${turnstileBox}
+        <button class="btn-primary" type="submit" style="display:flex;align-items:center;justify-content:center;gap:8px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Enter Free (No Account Needed)</span>
+        </button>
+      </form>
 
-    <div class="divider">or sign in to save history &amp; sync devices</div>
+      <div class="divider">or sign in to sync history across devices</div>
 
-    <div class="oauth-stack">
-      <a class="btn-oauth" href="/auth/google">
-        <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"/></svg>
-        <span>Continue with Google</span>
-        ${googleReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
-      </a>
-      <a class="btn-oauth" href="/auth/microsoft">
-        <svg width="18" height="18" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" fill="#F25022"/><rect x="13" y="2" width="9" height="9" fill="#7FBA00"/><rect x="2" y="13" width="9" height="9" fill="#00A4EF"/><rect x="13" y="13" width="9" height="9" fill="#FFB900"/></svg>
-        <span>Continue with Microsoft</span>
-        ${msReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
-      </a>
+      <div class="oauth-stack">
+        <a class="btn-oauth" href="/auth/google">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"/></svg>
+          <span>Continue with Google</span>
+          ${googleReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
+        </a>
+        <a class="btn-oauth" href="/auth/microsoft">
+          <svg width="18" height="18" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" fill="#F25022"/><rect x="13" y="2" width="9" height="9" fill="#7FBA00"/><rect x="2" y="13" width="9" height="9" fill="#00A4EF"/><rect x="13" y="13" width="9" height="9" fill="#FFB900"/></svg>
+          <span>Continue with Microsoft</span>
+          ${msReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
+        </a>
+      </div>
+
+      <div class="compare">
+        <div><strong>Guest Mode:</strong> Zero data saved · isolated session · protected by Cloudflare Turnstile.</div>
+        <div><strong>Personal Account:</strong> 7-day session · synced history · 1-click wipe anytime.</div>
+      </div>
+      <div class="privacy-foot">
+        <span>Zero tracking · No ads · Protected by Cloudflare</span>
+        <a href="/privacy">Privacy Policy ↗</a>
+      </div>
     </div>
 
-    <div class="compare">
-      <div><strong>👤 Guest Mode:</strong> Zero data saved · isolated session · protected by Cloudflare Turnstile.</div>
-      <div><strong>🔑 Personal Account:</strong> 7-day session · synced AI &amp; scan history · 1-click wipe anytime.</div>
+    <div class="preview-card" aria-label="Product Preview">
+      <div>
+        <div class="kicker">// LIVE EXAMPLE · WHAT JN AI CATCHES</div>
+        <h2 style="font-family:'Plus Jakarta Sans',sans-serif; font-size:18px; color:#F8FAFC; margin-bottom:12px;">Instant Scam &amp; Link Inspection Before You Tap</h2>
+        <div class="demo-box">
+          <div style="font-size:11px; color:#94A3B8; font-family:'JetBrains Mono',monospace;">SAMPLE SUSPICIOUS SMS ANALYZED</div>
+          <div class="demo-sms">“URGENT: Unusual login detected. Your account will be suspended in 2 hours. Confirm now: bit.ly/3xFake9”</div>
+          <div style="font-size:11.5px; color:#CBD5E1; font-family:'JetBrains Mono',monospace;">
+            Redirect Unrolled: <span style="color:#FBBF24;">bit.ly/3xFake9</span> → <span style="color:#FCA5A5;">paypaI-verify-alert.xyz</span> <span style="color:#94A3B8;">(Registered 2 days ago)</span>
+          </div>
+          <div class="demo-verdict">
+            <span>HIGH RISK PHISHING DETECTED</span>
+            <span>Risk 94 / 100</span>
+          </div>
+          <div class="demo-flags">
+            <span class="demo-flag">Urgency pressure</span>
+            <span class="demo-flag">Shortened redirect</span>
+            <span class="demo-flag">Lookalike domain</span>
+            <span class="demo-flag">Newly registered</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="kicker" style="margin-bottom:8px;">// HOW YOUR DATA STAYS PRIVATE</div>
+        <div class="trust-grid">
+          <div class="trust-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <div><strong>Password Breach Check:</strong> SHA-1 runs locally in your browser (k-Anonymity). Your password never leaves your device.</div>
+          </div>
+          <div class="trust-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <div><strong>Scam Camera &amp; SMS Check:</strong> Inspected in memory only — screenshots and texts are never stored.</div>
+          </div>
+          <div class="trust-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <div><strong>Safe QR &amp; Link Unroller:</strong> Follows redirects server-side without executing scripts or opening pages on your phone.</div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </body>
@@ -2411,6 +2520,18 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       color: #0F172A !important;
       border-color: rgba(5, 150, 105, 0.35) !important;
     }
+    .tab-ic { width: 15px; height: 15px; flex-shrink: 0; vertical-align: -2px; margin-right: 5px; }
+    .plat-row { display: inline-flex; align-items: center; gap: 6px; }
+    .plat-row svg { width: 14px; height: 14px; flex-shrink: 0; color: #34D399; }
+    .privacy-badge {
+      display: inline-flex; align-items: center; gap: 5px; margin-top: 6px;
+      font-size: 11.5px; color: #94A3B8; padding: 4px 8px; border-radius: 7px;
+      background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.16);
+      width: fit-content; max-width: 100%;
+    }
+    .privacy-badge svg { width: 12px; height: 12px; flex-shrink: 0; color: #34D399; }
+    body.theme-light .privacy-badge { background: #F0FDF7; color: #334155; border-color: rgba(5, 150, 105, 0.22); }
+    body.theme-light .plat-row svg, body.theme-light .privacy-badge svg { color: #059669; }
     body.theme-light code { color: #0369A1; }
   </style>
 </head>
@@ -2443,12 +2564,12 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     <div id="accountHistoryDrawer" class="card" style="display:none; margin-bottom:16px;"></div>
 
     <div class="tabs">
-      <button class="tab active" data-tab="fleet">🖥️ Scan My PC / Mac</button>
-      <button class="tab" data-tab="ai">🤖 AI Assistant</button>
-      <button class="tab" data-tab="downloads">⬇️ Download App</button>
-      <button class="tab" data-tab="webscan">🌐 Website Security Check</button>
-      <button class="tab" data-tab="virus">🛡️ Virus &amp; Link Scanner</button>
-      <button class="tab" data-tab="mobile">📱 Mobile Toolkit</button>
+      <button class="tab active" data-tab="fleet"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Scan My PC / Mac</button>
+      <button class="tab" data-tab="ai"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2V6a4 4 0 0 1 4-4z"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>AI Assistant</button>
+      <button class="tab" data-tab="downloads"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Download App</button>
+      <button class="tab" data-tab="webscan"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Website Check</button>
+      <button class="tab" data-tab="virus"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Virus &amp; Link Scanner</button>
+      <button class="tab" data-tab="mobile"><svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>Mobile Toolkit</button>
     </div>
 
     <section id="tab-fleet" class="panel active">
@@ -2699,70 +2820,109 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       <div class="card" style="margin-bottom:16px;">
         <div class="row" style="justify-content:space-between; align-items:flex-start;">
           <div>
-            <div class="plat">📱 MOBILE SECURITY SUPER-APP · ZERO-INSTALL PWA</div>
-            <div class="title">On-the-Go Cyber Defense Toolkit for iPhone &amp; Android</div>
-            <div class="notes">Install JN AI directly to your phone's Home Screen as a full-screen app — check suspicious WhatsApp/SMS screenshots, inspect QR codes without opening links, verify password leaks privately, and X-ray your Wi-Fi connection.</div>
+            <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> MOBILE SECURITY TOOLKIT · ZERO-INSTALL PWA</div>
+            <div class="title">On-the-Go Cyber Defense for iPhone &amp; Android</div>
+            <div class="notes">Verify suspicious texts &amp; screenshots, unroll shortened links before tapping, scan QR codes safely, check password &amp; email leaks privately, and X-ray your Wi-Fi connection.</div>
           </div>
-          <button class="btn sm" id="btnInstallPhoneCard" type="button" onclick="installPwaApp()">📲 Add App to Home Screen</button>
+          <button class="btn sm" id="btnInstallPhoneCard" type="button" onclick="installPwaApp()">Add to Home Screen</button>
         </div>
         <div id="pwaInstallHint" style="display:none; margin-top:12px; padding:14px; border-radius:12px; background:rgba(3,16,10,0.92); border:1px solid rgba(16,185,129,0.42); color:#E6F4ED;"></div>
       </div>
 
       <div class="threat-grid">
         <div class="card tilt-3d">
-          <div class="plat">📷 AI SCAM &amp; PHISHING DETECTOR</div>
-          <div class="title">Check Suspicious Message, Email, Invoice or Error Screen</div>
-          <div class="notes">Snap a photo or pick a screenshot of any SMS, WhatsApp message, bank alert, invoice, or PC error. <strong>Meta Llama 3.2 Vision</strong> inspects it for scam red flags and gives clear next steps.</div>
-          <input type="file" id="mobileScamCameraInput" accept="image/*" capture="environment" style="display:none;" />
-          <input type="file" id="mobileScamGalleryInput" accept="image/*" style="display:none;" />
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> SHORTENED LINK &amp; REDIRECT UNROLLER</div>
+          <div class="title">Check Where a Link Really Goes Before Tapping</div>
+          <div class="notes">Unrolls <code>bit.ly</code>, <code>tinyurl</code>, <code>t.co</code>, or any suspicious URL without opening it — checks redirect hops, Cloudflare 1.1.1.2 Malware DNS, and domain age.</div>
           <div class="row" style="margin-top:6px;">
-            <button class="btn sm" type="button" onclick="document.getElementById('mobileScamCameraInput').click()">📷 Take Photo</button>
-            <button class="btn sec sm" type="button" onclick="document.getElementById('mobileScamGalleryInput').click()">🖼️ Pick Screenshot</button>
+            <input id="mobLinkInput" class="inp" type="url" placeholder="Paste bit.ly or suspicious link…" />
+            <button class="btn sm" type="button" id="btnMobLinkCheck" onclick="runMobileLinkUnroll()">Inspect Link</button>
           </div>
-          <div class="muted" style="margin-top:6px;">Automatically compresses photos for fast mobile analysis and routes straight to JN AI Vision.</div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Inspected server-side without executing scripts · Zero storage</div>
+          <div id="mobLinkOut" style="margin-top:8px;"></div>
         </div>
 
         <div class="card tilt-3d">
-          <div class="plat">🔍 SAFE QR CODE SCANNER (ANTI-QUISHING)</div>
-          <div class="title">Inspect QR Codes Before Opening Any Link</div>
-          <div class="notes">Decodes QR codes safely and <strong>never auto-opens</strong> URLs. Send any discovered link straight to the <strong>Virus &amp; Link Scanner</strong> first.</div>
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> SMS &amp; WHATSAPP SCAM TEXT ANALYZER</div>
+          <div class="title">Paste a Suspicious Message for Instant Risk Score</div>
+          <div class="notes">No screenshot needed — copy and paste any suspicious SMS, WhatsApp, bank alert, or email text to detect urgency pressure, fake links, PIX/code traps, and impersonation.</div>
+          <textarea id="mobSmsInput" class="inp" rows="3" style="margin-top:6px; font-family:inherit; resize:vertical;" placeholder="Paste suspicious SMS, WhatsApp, or email text here…"></textarea>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn sm" type="button" id="btnMobSmsCheck" onclick="runMobileSmsCheck()">Analyze Message</button>
+          </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Analyzed in memory only — message is never saved</div>
+          <div id="mobSmsOut" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg> AI SCAM CAMERA &amp; SCREENSHOT DETECTOR</div>
+          <div class="title">Inspect Photo of Invoice, Bank Alert or Error Screen</div>
+          <div class="notes">Snap a photo or pick a screenshot. <strong>Meta Llama 3.2 Vision</strong> checks for visual scam red flags or explains computer/phone error screens step by step.</div>
+          <input type="file" id="mobileScamCameraInput" accept="image/*" capture="environment" style="display:none;" />
+          <input type="file" id="mobileScamGalleryInput" accept="image/*" style="display:none;" />
+          <div class="row" style="margin-top:6px;">
+            <button class="btn sm" type="button" onclick="document.getElementById('mobileScamCameraInput').click()">Take Photo</button>
+            <button class="btn sec sm" type="button" onclick="document.getElementById('mobileScamGalleryInput').click()">Pick Screenshot</button>
+          </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Compressed locally &amp; analyzed in memory — photos never stored</div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v7h-6"/></svg> SAFE QR CODE SCANNER (ANTI-QUISHING)</div>
+          <div class="title">Decode QR Codes Without Opening Any Link</div>
+          <div class="notes">Reveals the real destination first and <strong>never auto-opens</strong> URLs. Send any decoded link straight to the Link Unroller with one tap.</div>
           <input type="file" id="qrPhotoInput" accept="image/*" capture="environment" style="display:none;" />
           <div class="row" style="margin-top:6px;">
-            <button class="btn sm" type="button" id="btnStartQr" onclick="toggleQrCamera()">📸 Start Live QR Scanner</button>
-            <button class="btn sec sm" type="button" onclick="document.getElementById('qrPhotoInput').click()">🖼️ Scan QR Photo</button>
+            <button class="btn sm" type="button" id="btnStartQr" onclick="toggleQrCamera()">Start Live QR Scanner</button>
+            <button class="btn sec sm" type="button" onclick="document.getElementById('qrPhotoInput').click()">Scan QR Photo</button>
           </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Decoded on device — links never auto-open</div>
           <video id="qrVideo" playsinline muted style="display:none; width:100%; max-height:260px; border-radius:12px; border:1px solid rgba(16,185,129,0.35); background:#010604; object-fit:cover; margin-top:8px;"></video>
           <div id="qrScanOut" style="margin-top:8px;"></div>
         </div>
 
         <div class="card tilt-3d">
-          <div class="plat">🔐 PRIVATE PASSWORD BREACH CHECK (K-ANONYMITY)</div>
-          <div class="title">Was My Password Leaked? + Strong Password Generator</div>
-          <div class="notes"><strong>100% Zero-Knowledge:</strong> SHA-1 runs locally inside your browser. Only the first <strong>5 characters</strong> of the hash are queried against Have I Been Pwned — your password never leaves your device.</div>
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg> EMAIL DATA BREACH CHECKER</div>
+          <div class="title">Was My Email Exposed in a Data Breach?</div>
+          <div class="notes">Checks your email address against known public corporate data breaches (powered by XposedOrNot) so you know which accounts need a password reset and 2FA.</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="mobEmailInput" class="inp" type="email" autocomplete="off" placeholder="name@example.com" />
+            <button class="btn sm" type="button" id="btnMobEmailCheck" onclick="checkEmailBreach()">Check Email</button>
+          </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Live lookup only — your email is never logged or stored</div>
+          <div id="mobEmailOut" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> PRIVATE PASSWORD BREACH CHECK &amp; GENERATOR</div>
+          <div class="title">Was My Password Leaked? + Strong Generator</div>
+          <div class="notes"><strong>100% Zero-Knowledge:</strong> SHA-1 runs locally inside your browser. Only the first <strong>5 characters</strong> of the hash are queried against Have I Been Pwned.</div>
           <div class="row" style="margin-top:6px;">
             <input id="pwnedPassInput" class="inp" type="password" autocomplete="new-password" placeholder="Type a password to check privately…" />
-            <button class="btn sm" type="button" id="btnCheckPwned" onclick="checkPasswordBreach()">🔍 Check Leak</button>
+            <button class="btn sm" type="button" id="btnCheckPwned" onclick="checkPasswordBreach()">Check Leak</button>
           </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Local browser SHA-1 k-Anonymity — password never leaves device</div>
           <div id="pwnedOut" style="margin-top:8px;"></div>
           <div style="border-top:1px solid rgba(16,185,129,0.16); margin-top:10px; padding-top:10px;">
             <div class="row" style="justify-content:space-between; margin-bottom:6px;">
-              <span class="muted">Cryptographic 20-char Password Generator</span>
-              <button class="btn sec sm" type="button" onclick="generateStrongPassword()">🎲 Generate Strong</button>
+              <span class="muted">Cryptographic 20-char Password Generator (Works Offline)</span>
+              <button class="btn sec sm" type="button" onclick="generateStrongPassword()">Generate Strong</button>
             </div>
             <div class="row" style="gap:6px;">
               <input id="genPassOut" class="inp" type="text" readonly placeholder="Click Generate Strong…" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px;" />
-              <button class="btn sec sm" type="button" onclick="copyGeneratedPassword()">📋 Copy</button>
+              <button class="btn sec sm" type="button" onclick="copyGeneratedPassword()">Copy</button>
             </div>
           </div>
         </div>
 
         <div class="card tilt-3d">
-          <div class="plat">📡 CONNECTION &amp; WI-FI SECURITY X-RAY</div>
+          <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg> CONNECTION &amp; WI-FI SECURITY X-RAY</div>
           <div class="title">Inspect Your Live Network, Public IP &amp; TLS Encryption</div>
-          <div class="notes">Checks your active public IP, ISP/ASN, approximate location, TLS cipher, HTTP protocol, and whether you appear protected behind a VPN or exposed on public Wi-Fi.</div>
+          <div class="notes">Checks your active public IP, ISP/ASN, approximate location, TLS 1.3 cipher, HTTP protocol, and whether you appear protected behind a VPN or exposed on public Wi-Fi.</div>
           <div class="row" style="margin-top:6px;">
-            <button class="btn sm" type="button" id="btnNetXray" onclick="runNetworkXray()">📡 Run Network X-Ray</button>
+            <button class="btn sm" type="button" id="btnNetXray" onclick="runNetworkXray()">Run Network X-Ray</button>
           </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Read-only edge connection check — zero IP logging</div>
           <div id="netXrayOut" style="margin-top:10px;"></div>
         </div>
       </div>
@@ -4609,6 +4769,140 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
     }
 
+    async function runMobileLinkUnroll(overrideUrl) {
+      const inp = document.getElementById('mobLinkInput');
+      const btn = document.getElementById('btnMobLinkCheck');
+      const out = document.getElementById('mobLinkOut');
+      const rawUrl = String(overrideUrl || (inp ? inp.value : '') || '').trim();
+      if (!rawUrl) { showToast('Paste a link to inspect.'); return; }
+      if (inp && overrideUrl) inp.value = rawUrl;
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+      if (out) out.innerHTML = '<div class="muted">Unrolling redirects, checking Malware DNS &amp; domain age…</div>';
+      try {
+        const res = await fetch('/api/threat/url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: rawUrl }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Link inspection failed');
+        const score = Number(d.risk_score ?? 0);
+        const verdict = String(d.verdict || 'UNKNOWN').toUpperCase();
+        const isBad = verdict === 'MALICIOUS' || verdict === 'HIGH' || score >= 60;
+        const isWarn = !isBad && (verdict === 'SUSPICIOUS' || verdict === 'MEDIUM' || score >= 25);
+        const border = isBad ? 'rgba(248,113,113,0.55)' : isWarn ? 'rgba(251,191,36,0.55)' : 'rgba(16,185,129,0.5)';
+        const bg = isBad ? 'rgba(127,29,29,0.24)' : isWarn ? 'rgba(120,53,15,0.22)' : 'rgba(16,185,129,0.12)';
+        const color = isBad ? '#FCA5A5' : isWarn ? '#FDE68A' : '#6EE7B7';
+        const hops = Array.isArray(d.redirect_chain) && d.redirect_chain.length
+          ? '<div style="margin-top:7px; font-family:ui-monospace,monospace; font-size:11.5px; word-break:break-all; color:#E2E8F0;"><strong>Redirect Chain:</strong> ' + d.redirect_chain.map((u) => esc(u)).join(' → ') + '</div>'
+          : (d.final_url ? '<div style="margin-top:7px; font-family:ui-monospace,monospace; font-size:11.5px; word-break:break-all; color:#E2E8F0;"><strong>Final Destination:</strong> ' + esc(d.final_url) + '</div>' : '');
+        const findings = (d.findings || []).slice(0, 4).map((f) => '<li style="margin:3px 0;">' + esc(f.title || f.detail || String(f)) + '</li>').join('');
+        out.innerHTML =
+          '<div style="padding:12px; border-radius:11px; border:1px solid ' + border + '; background:' + bg + '; color:' + color + '; font-size:12.5px;">' +
+            '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;"><strong>' + esc(verdict) + '</strong><span>Risk ' + esc(String(score)) + ' / 100</span></div>' +
+            hops +
+            (findings ? '<ul style="margin:7px 0 0 18px;">' + findings + '</ul>' : '') +
+          '</div>';
+      } catch (e) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Error: ' + esc(e.message) + '</div>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Inspect Link'; }
+      }
+    }
+
+    document.getElementById('mobLinkInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runMobileLinkUnroll(); }
+    });
+
+    async function runMobileSmsCheck() {
+      const inp = document.getElementById('mobSmsInput');
+      const btn = document.getElementById('btnMobSmsCheck');
+      const out = document.getElementById('mobSmsOut');
+      const msg = String(inp ? inp.value : '').trim();
+      if (msg.length < 6) { showToast('Paste the suspicious message text first.'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Analyzing…'; }
+      if (out) out.innerHTML = '<div class="muted">Checking scam patterns, links &amp; AI verdict…</div>';
+      try {
+        const res = await fetch('/api/tools/scam-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: msg }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || 'Analysis failed');
+        const score = Number(d.risk_score ?? 0);
+        const isBad = score >= 60;
+        const isWarn = !isBad && score >= 25;
+        const border = isBad ? 'rgba(248,113,113,0.55)' : isWarn ? 'rgba(251,191,36,0.55)' : 'rgba(16,185,129,0.5)';
+        const bg = isBad ? 'rgba(127,29,29,0.24)' : isWarn ? 'rgba(120,53,15,0.22)' : 'rgba(16,185,129,0.12)';
+        const color = isBad ? '#FCA5A5' : isWarn ? '#FDE68A' : '#6EE7B7';
+        const sigs = (d.signals || []).map((s) => '<li style="margin:3px 0;">' + esc(s) + '</li>').join('');
+        const firstUrl = (d.extracted_urls || [])[0] || '';
+        out.innerHTML =
+          '<div style="padding:12px; border-radius:11px; border:1px solid ' + border + '; background:' + bg + '; color:' + color + '; font-size:12.5px;">' +
+            '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;"><strong>' + esc(d.verdict) + '</strong><span>Risk ' + esc(String(score)) + ' / 100</span></div>' +
+            (sigs ? '<ul style="margin:4px 0 8px 18px;">' + sigs + '</ul>' : '') +
+            (d.ai_summary ? '<div style="color:#E2E8F0; line-height:1.5; border-top:1px solid rgba(255,255,255,0.1); padding-top:8px;">' + renderPortalMd(d.ai_summary) + '</div>' : '') +
+            (firstUrl ? '<div style="margin-top:8px;"><button class="btn sec sm" type="button" id="btnSmsUnrollUrl">Inspect Link Found in Message</button></div>' : '') +
+          '</div>';
+        const ub = document.getElementById('btnSmsUnrollUrl');
+        if (ub && firstUrl) {
+          ub.addEventListener('click', () => {
+            runMobileLinkUnroll(firstUrl);
+            document.getElementById('mobLinkInput')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+        }
+      } catch (e) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Error: ' + esc(e.message) + '</div>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Analyze Message'; }
+      }
+    }
+
+    async function checkEmailBreach() {
+      const inp = document.getElementById('mobEmailInput');
+      const btn = document.getElementById('btnMobEmailCheck');
+      const out = document.getElementById('mobEmailOut');
+      const email = String(inp ? inp.value : '').trim();
+      if (!email || !email.includes('@') || !email.includes('.')) {
+        showToast('Enter a valid email address.');
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+      if (out) out.innerHTML = '<div class="muted">Querying public breach intelligence (zero logging)…</div>';
+      try {
+        const res = await fetch('/api/tools/email-breach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || 'Email breach lookup failed');
+        if (d.count > 0) {
+          const tags = (d.breaches || []).slice(0, 24).map((b) => '<span class="pill crit" style="margin:2px;">' + esc(b) + '</span>').join('');
+          out.innerHTML =
+            '<div style="padding:12px; border-radius:11px; border:1px solid rgba(248,113,113,0.48); background:rgba(127,29,29,0.22); color:#FCA5A5; font-size:12.5px;">' +
+              '<strong>EXPOSED IN ' + esc(String(d.count)) + ' KNOWN BREACH(ES)</strong>' +
+              '<div style="margin:8px 0; display:flex; flex-wrap:wrap; gap:4px;">' + tags + '</div>' +
+              '<div style="color:#E2E8F0;">Change reused passwords immediately and enable 2FA on your email &amp; banking accounts.</div>' +
+            '</div>';
+        } else {
+          out.innerHTML =
+            '<div style="padding:12px; border-radius:11px; border:1px solid rgba(16,185,129,0.45); background:rgba(16,185,129,0.12); color:#6EE7B7; font-size:12.5px;">' +
+              '<strong>NO KNOWN BREACHES FOUND</strong> for this email in public breach databases.' +
+            '</div>';
+        }
+      } catch (e) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Error: ' + esc(e.message) + '</div>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Check Email'; }
+      }
+    }
+
+    document.getElementById('mobEmailInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); checkEmailBreach(); }
+    });
+
     async function runNetworkXray() {
       const btn = document.getElementById('btnNetXray');
       const out = document.getElementById('netXrayOut');
@@ -4924,6 +5218,36 @@ export default {
         headers: {
           "Content-Type": "application/manifest+json; charset=utf-8",
           "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
+    if (url.pathname === "/og-card.svg" && request.method === "GET") {
+      const ogSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="g1" cx="72%" cy="15%" r="75%"><stop offset="0%" stop-color="#0E3B27"/><stop offset="55%" stop-color="#070D0B"/><stop offset="100%" stop-color="#040706"/></radialGradient>
+    <linearGradient id="sh" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#34D399"/><stop offset="100%" stop-color="#10B981"/></linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#g1)"/>
+  <rect x="44" y="44" width="1112" height="542" rx="28" fill="none" stroke="#10B981" stroke-opacity="0.32" stroke-width="2"/>
+  <g transform="translate(88,120)">
+    <path d="M52 8L12 25V58C12 86 30 109 52 116C74 109 92 86 92 58V25L52 8Z" fill="#072216" stroke="url(#sh)" stroke-width="5"/>
+    <path d="M35 62L47 74L71 46" fill="none" stroke="#34D399" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="208" y="165" fill="#34D399" font-family="ui-monospace,Menlo,monospace" font-size="22" font-weight="700" letter-spacing="2">AI.JEANNEVESIT.COM · ZERO-KNOWLEDGE PRIVACY</text>
+  <text x="208" y="226" fill="#F8FAFC" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="56" font-weight="800">JN AI — Security &amp; AI Hub</text>
+  <text x="88" y="316" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="28">Free Scam &amp; SMS Detector · Link Unroller · Safe QR Scanner</text>
+  <text x="88" y="360" fill="#CBD5E1" font-family="-apple-system,BlinkMacSystemFont,Inter,sans-serif" font-size="28">Private Password &amp; Email Breach Check · Free Cloud &amp; Offline AI</text>
+  <rect x="88" y="438" width="265" height="56" rx="14" fill="#10B981"/>
+  <text x="122" y="474" fill="#02110A" font-family="-apple-system,Inter,sans-serif" font-size="22" font-weight="800">Free Guest Access</text>
+  <rect x="376" y="438" width="330" height="56" rx="14" fill="#0B1F17" stroke="#10B981" stroke-opacity="0.5"/>
+  <text x="406" y="474" fill="#A7F3D0" font-family="-apple-system,Inter,sans-serif" font-size="22" font-weight="700">Zero Data Saved · Mobile PWA</text>
+</svg>`;
+      return new Response(ogSvg, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
         },
       });
     }
@@ -5607,6 +5931,113 @@ self.addEventListener('fetch', (event) => {
         return jsonResponse(result);
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Auto-fix failed" }, 400);
+      }
+    }
+
+    if (url.pathname === "/api/tools/scam-text" && request.method === "POST") {
+      let body: { text?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const rawText = String(body.text ?? "").trim().slice(0, 3000);
+      if (rawText.length < 6) {
+        return jsonResponse({ error: "Please paste at least a short message to analyze." }, 400);
+      }
+      const lower = rawText.toLowerCase();
+      let score = 5;
+      const signals: string[] = [];
+      const extractedUrls = [...rawText.matchAll(/https?:\/\/[^\s"'<>()]+/gi)].map((m) => m[0].replace(/[.,;!?]+$/, "")).slice(0, 5);
+      const shorteners = ["bit.ly", "tinyurl.com", "t.co", "cutt.ly", "rb.gy", "is.gd", "shorturl", "tiny.cc", "ow.ly", "rebrand.ly", "encurtador"];
+      if (extractedUrls.length > 0) {
+        score += 18;
+        signals.push(`Contains ${extractedUrls.length} clickable link(s) — verify before tapping`);
+        if (extractedUrls.some((u) => shorteners.some((s) => u.toLowerCase().includes(s)))) {
+          score += 25;
+          signals.push("Uses a shortened URL hiding the real destination domain");
+        }
+        if (extractedUrls.some((u) => /\.(xyz|top|click|zip|mov|tk|ml|ga|cf|gq|work|shop|icu)(\/|$)/i.test(u))) {
+          score += 22;
+          signals.push("Link uses a high-risk / frequently abused TLD");
+        }
+      }
+      if (/(urgent|urgente|imediat|immediately|suspend|suspens|bloquead|blocked|locked|expire|expira|24\s*h|2\s*horas|último aviso|final notice|cancelad)/i.test(lower)) {
+        score += 22;
+        signals.push("Creates artificial urgency or account-suspension fear");
+      }
+      if (/(c[oó]digo|code|otp|token|pin|senha|password|cvv|cart[aã]o|cpf|ssn|confirmar dados|atualizar cadastro|verify your account|click below)/i.test(lower)) {
+        score += 24;
+        signals.push("Requests verification codes, credentials, or sensitive personal data");
+      }
+      if (/(pix|boleto|transfer[eê]ncia|gift\s*card|crypto|bitcoin|usdt|taxa de libera[cç][aã]o|pr[eê]mio|ganhou|won a prize|lottery|refund|reembolso|unpaid toll|ped[aá]gio|alf[aâ]ndega|customs fee)/i.test(lower)) {
+        score += 24;
+        signals.push("Involves urgent payment, PIX/fee trap, prize claim, or fake delivery/toll fee");
+      }
+      if (/(nubank|ita[uú]|bradesco|santander|banco do brasil|caixa|correios|receita federal|gov\.br|paypal|apple|amazon|netflix|usps|fedex|dhl|irs|chase|bank of america|microsoft|whatsapp)/i.test(lower)) {
+        score += 14;
+        signals.push("Mentions a frequently impersonated bank, government, or delivery brand");
+      }
+      score = Math.min(100, score);
+      const verdict = score >= 60 ? "HIGH RISK — LIKELY SCAM" : score >= 28 ? "SUSPICIOUS — VERIFY CAREFULLY" : "LOW RISK — NO OBVIOUS SCAM PATTERNS";
+
+      let aiSummary = "";
+      if (env.AI) {
+        try {
+          const out = await runCloudflareFreeAI(
+            env.AI,
+            "cf_llama33",
+            [
+              {
+                role: "system",
+                content:
+                  "You are a concise cybersecurity scam analyst. Reply in the same language as the pasted message. In 3 short bullet points max, tell the user whether the pasted SMS/WhatsApp/email looks like a scam or legitimate, why, and the #1 safest action to take.",
+              },
+              {
+                role: "user",
+                content: `Heuristic risk score: ${score}/100. Signals: ${signals.join("; ") || "None"}.\n\nPasted message:\n${rawText}`,
+              },
+            ],
+            "",
+          );
+          aiSummary = out.answer;
+        } catch {
+          aiSummary = "";
+        }
+      }
+      return jsonResponse({ ok: true, risk_score: score, verdict, signals, extracted_urls: extractedUrls, ai_summary: aiSummary });
+    }
+
+    if (url.pathname === "/api/tools/email-breach" && request.method === "POST") {
+      let body: { email?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const email = String(body.email ?? "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 200) {
+        return jsonResponse({ error: "Please enter a valid email address." }, 400);
+      }
+      try {
+        const res = await fetch(`https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`, {
+          headers: { "User-Agent": "JN-AI-Security-Portal/2.0", Accept: "application/json" },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.status === 404) {
+          return jsonResponse({ ok: true, count: 0, breaches: [] });
+        }
+        const j = (await res.json()) as { breaches?: unknown; Error?: string };
+        if (j.Error && j.Error.toLowerCase().includes("not found")) {
+          return jsonResponse({ ok: true, count: 0, breaches: [] });
+        }
+        const rawList = Array.isArray(j.breaches)
+          ? (Array.isArray(j.breaches[0]) ? (j.breaches[0] as unknown[]) : j.breaches)
+          : [];
+        const breaches = rawList.filter((x): x is string => typeof x === "string" && x.length > 0);
+        return jsonResponse({ ok: true, count: breaches.length, breaches: breaches.slice(0, 40) });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Email breach check failed" }, 502);
       }
     }
 
