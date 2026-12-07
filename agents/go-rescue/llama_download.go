@@ -16,10 +16,47 @@ import (
 	"time"
 )
 
-const (
-	defaultLocalLlamaModelName = "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
-	defaultLocalLlamaModelURL  = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
-)
+type OfflineModelSpec struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	FileName string `json:"file_name"`
+	URL      string `json:"url"`
+	SizeHint string `json:"size_hint"`
+}
+
+var offlineModelCatalog = []OfflineModelSpec{
+	{
+		ID:       "gemma3-4b",
+		Label:    "★ Google Gemma 3 4B Instruct (Best Overall & Portuguese)",
+		FileName: "gemma-3-4b-it-Q4_K_M.gguf",
+		URL:      "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf",
+		SizeHint: "~2.5 GB",
+	},
+	{
+		ID:       "qwen3-4b",
+		Label:    "Qwen 3 4B Instruct (Best for Code, IT & Excel)",
+		FileName: "Qwen3-4B-Q4_K_M.gguf",
+		URL:      "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+		SizeHint: "~2.5 GB",
+	},
+	{
+		ID:       "llama32-3b",
+		Label:    "Meta Llama 3.2 3B Instruct (Ultra-Light & Fast)",
+		FileName: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+		URL:      "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+		SizeHint: "~2.0 GB",
+	},
+}
+
+func resolveOfflineModelSpec(modelID string) OfflineModelSpec {
+	clean := strings.TrimSpace(strings.ToLower(modelID))
+	for _, m := range offlineModelCatalog {
+		if m.ID == clean {
+			return m
+		}
+	}
+	return offlineModelCatalog[0]
+}
 
 type LlamaDownloadStatus struct {
 	Active       bool    `json:"active"`
@@ -29,12 +66,16 @@ type LlamaDownloadStatus struct {
 	DownloadedMB float64 `json:"downloaded_mb"`
 	TotalMB      float64 `json:"total_mb"`
 	Error        string  `json:"error,omitempty"`
+	ModelID      string  `json:"model_id"`
 	ModelName    string  `json:"model_name"`
 }
 
 var (
 	dlMu    sync.Mutex
-	dlState = LlamaDownloadStatus{ModelName: defaultLocalLlamaModelName}
+	dlState = LlamaDownloadStatus{
+		ModelID:   offlineModelCatalog[0].ID,
+		ModelName: offlineModelCatalog[0].FileName,
+	}
 )
 
 func getLlamaDownloadStatus() LlamaDownloadStatus {
@@ -65,7 +106,8 @@ func platformLlamaSubDirAndAsset() (string, string, string) {
 	}
 }
 
-func startLocalLlamaDownload() LlamaDownloadStatus {
+func startLocalLlamaDownload(modelID string) LlamaDownloadStatus {
+	spec := resolveOfflineModelSpec(modelID)
 	dlMu.Lock()
 	if dlState.Active {
 		st := dlState
@@ -75,14 +117,15 @@ func startLocalLlamaDownload() LlamaDownloadStatus {
 	dlState = LlamaDownloadStatus{
 		Active:    true,
 		Done:      false,
-		Phase:     "Finding latest llama.cpp runtime...",
+		Phase:     "Preparing " + spec.Label + "...",
 		Percent:   1,
-		ModelName: defaultLocalLlamaModelName,
+		ModelID:   spec.ID,
+		ModelName: spec.FileName,
 	}
 	st := dlState
 	dlMu.Unlock()
 
-	go runLocalLlamaDownload()
+	go runLocalLlamaDownload(spec)
 	return st
 }
 
@@ -95,7 +138,7 @@ func setDownloadError(msg string) {
 	dlMu.Unlock()
 }
 
-func runLocalLlamaDownload() {
+func runLocalLlamaDownload(spec OfflineModelSpec) {
 	baseDir := localLlamaBaseDir()
 	subDir, assetNeedle, binName := platformLlamaSubDirAndAsset()
 	binDir := filepath.Join(baseDir, "LLM", subDir)
@@ -152,38 +195,48 @@ func runLocalLlamaDownload() {
 		}
 	}
 
-	// Step 2: Download Meta Llama 3.2 3B Instruct GGUF if not already present
-	modelPath := filepath.Join(modelsDir, defaultLocalLlamaModelName)
+	// Step 2: Download selected GGUF model if not already present
+	modelPath := filepath.Join(modelsDir, spec.FileName)
 	if st, err := os.Stat(modelPath); err != nil || st.Size() < 100*1024*1024 {
 		dlMu.Lock()
-		dlState.Phase = "Downloading Meta Llama 3.2 3B Instruct (~2.0 GB)..."
+		dlState.Phase = fmt.Sprintf("Downloading %s (%s)...", spec.FileName, spec.SizeHint)
 		dlState.Percent = 15
 		dlMu.Unlock()
 
 		partPath := modelPath + ".part"
-		if err := downloadFileWithProgress(defaultLocalLlamaModelURL, partPath, 15, 96); err != nil {
+		if err := downloadFileWithProgress(spec.URL, partPath, 15, 96); err != nil {
 			_ = os.Remove(partPath)
-			setDownloadError("Failed downloading Llama 3.2 model: " + err.Error())
+			setDownloadError("Failed downloading model: " + err.Error())
 			return
 		}
 		if err := os.Rename(partPath, modelPath); err != nil {
-			setDownloadError("Failed finalizing Llama model file: " + err.Error())
+			setDownloadError("Failed finalizing model file: " + err.Error())
 			return
 		}
 	}
 
+	// Ensure newly selected local model is loaded if switching models
+	if entries, err := os.ReadDir(modelsDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".gguf") && !strings.EqualFold(e.Name(), spec.FileName) {
+				_ = os.Remove(filepath.Join(modelsDir, e.Name()))
+			}
+		}
+	}
+
 	dlMu.Lock()
-	dlState.Phase = "Starting local Llama 3.2 server..."
+	dlState.Phase = "Starting local " + spec.FileName + "..."
 	dlState.Percent = 98
 	dlMu.Unlock()
 
+	stopPortableUSBLLM()
 	startPortableUSBLLM()
 
 	dlMu.Lock()
 	dlState.Active = false
 	dlState.Done = true
 	dlState.Percent = 100
-	dlState.Phase = "Local Meta Llama 3.2 Ready!"
+	dlState.Phase = "Local AI Ready (" + spec.FileName + ")!"
 	dlState.Error = ""
 	dlMu.Unlock()
 }

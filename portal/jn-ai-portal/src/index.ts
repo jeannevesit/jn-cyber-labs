@@ -142,6 +142,67 @@ const HEARTBEAT_WRITE_INTERVAL_MS = 3 * 60 * 1000; // throttle KV heartbeat writ
 const SAFE_HOST_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_SID_RE = /^[a-f0-9]{32}$/;
 
+const FREE_CLOUD_AI_MODELS: Record<string, { id: string; label: string }> = {
+  cf_llama33: { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Meta Llama 3.3 70B Fast" },
+  cf_gemma4: { id: "@cf/google/gemma-4-26b-a4b-it", label: "Google Gemma 4 26B" },
+  cf_llama4: { id: "@cf/meta/llama-4-scout-17b-16e-instruct", label: "Meta Llama 4 Scout" },
+  cf_qwen_coder: { id: "@cf/qwen/qwen2.5-coder-32b-instruct", label: "Qwen 2.5 Coder 32B" },
+  cf_deepseek: { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash" },
+  cf_llama31: { id: "@cf/meta/llama-3.1-8b-instruct-fast", label: "Meta Llama 3.1 8B Fast" },
+};
+
+async function runCloudflareFreeAI(
+  ai: { run: (model: string, input: Record<string, unknown>) => Promise<unknown> },
+  modelKey: string,
+  cleanMsgs: Array<{ role: string; content: string }>,
+  imageDataUrl: string,
+): Promise<{ answer: string; label: string }> {
+  const extractText = (out: unknown): string => {
+    if (!out) return "";
+    if (typeof out === "string") return out.trim();
+    const obj = out as Record<string, unknown>;
+    if (typeof obj.response === "string") return obj.response.trim();
+    if (typeof obj.result === "string") return obj.result.trim();
+    const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
+    if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
+    return "";
+  };
+
+  if (imageDataUrl.startsWith("data:image/")) {
+    try {
+      const visOut = await ai.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        messages: cleanMsgs,
+        image: imageDataUrl,
+        max_tokens: 800,
+      });
+      const txt = extractText(visOut);
+      if (txt) return { answer: txt, label: "Meta Llama 3.2 Vision" };
+    } catch {
+      // fall through to selected text model
+    }
+  }
+
+  const primary = FREE_CLOUD_AI_MODELS[modelKey] ?? FREE_CLOUD_AI_MODELS.cf_llama33;
+  const fallbackOrder = [
+    primary,
+    FREE_CLOUD_AI_MODELS.cf_llama33,
+    FREE_CLOUD_AI_MODELS.cf_llama31,
+  ].filter((m, idx, arr) => arr.findIndex((x) => x.id === m.id) === idx);
+
+  let lastErr: unknown = null;
+  for (const cand of fallbackOrder) {
+    try {
+      const out = await ai.run(cand.id, { messages: cleanMsgs, max_tokens: 1000 });
+      const raw = extractText(out);
+      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      if (cleaned) return { answer: cleaned, label: cand.label };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw new Error(lastErr instanceof Error ? lastErr.message : "Workers AI returned an empty response.");
+}
+
 // FinOps Scale Controls: Per-session sliding-window rate limits (0 KV reads/writes!)
 const CHAT_LIMIT_PER_HOUR = 25;
 const SEARCH_LIMIT_PER_HOUR = 10;
@@ -1796,7 +1857,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         <div class="row" style="justify-content:space-between; padding-bottom:10px; border-bottom:1px solid rgba(16,185,129,0.22);">
           <div class="row" style="gap:8px;">
             <strong style="font-size:16px;">JN AI Assistant</strong>
-            <span class="pill online" id="portalModelPill">● Meta Llama 3.1 + Vision (Free)</span>
+            <span class="pill online" id="portalModelPill">● ★ Meta Llama 3.3 70B Fast (Free)</span>
             <span class="pill low" id="portalQuotaPill">25 / 25 msgs/hr</span>
           </div>
           <div class="row" style="gap:8px;">
@@ -1808,11 +1869,20 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         </div>
 
         <div class="row" style="margin:8px 0 4px; padding:8px 10px; border-radius:10px; background:rgba(2,10,7,0.72); border:1px solid rgba(16,185,129,0.22); gap:8px;">
-          <select id="portalAiProvider" class="inp" style="flex:0 0 auto; min-width:235px; padding:7px 10px; font-size:12px;" onchange="onPortalProviderChange()">
-            <option value="llama">Free Meta Llama 3.1 (Built-in)</option>
-            <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
-            <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
-            <option value="claude">Anthropic Claude Sonnet (Your Key)</option>
+          <select id="portalAiProvider" class="inp" style="flex:0 0 auto; min-width:270px; padding:7px 10px; font-size:12px;" onchange="onPortalProviderChange()">
+            <optgroup label="Free Built-in Cloud AI (Best First)">
+              <option value="cf_llama33">★ Meta Llama 3.3 70B Fast (Free · Best Overall)</option>
+              <option value="cf_gemma4">Google Gemma 4 26B (Free · Gemini-Class Open)</option>
+              <option value="cf_llama4">Meta Llama 4 Scout (Free · Multimodal MoE)</option>
+              <option value="cf_qwen_coder">Qwen 2.5 Coder 32B (Free · Code, IT &amp; Excel)</option>
+              <option value="cf_deepseek">DeepSeek V4.1 Flash (Free · Deep Reasoning)</option>
+              <option value="cf_llama31">Meta Llama 3.1 8B Fast (Free · Ultra-Fast)</option>
+            </optgroup>
+            <optgroup label="Your Own API Key (Unlimited)">
+              <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
+              <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
+              <option value="claude">Anthropic Claude Sonnet (Your Key)</option>
+            </optgroup>
           </select>
           <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Paste your Gemini, OpenAI, or Claude API key for unlimited chat" style="padding:7px 10px; font-size:12px;" />
           <button class="btn sm" type="button" id="btnVerifyPortalKey" onclick="verifyPortalAiKey()">✓ Connect Key</button>
@@ -2800,6 +2870,15 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       claude: { url: 'https://console.anthropic.com/settings/keys', label: '🔑 Get Claude Key ↗', ph: 'Paste your Anthropic Claude API key (sk-ant-...)' },
     };
 
+    const portalFreeLabels = {
+      cf_llama33: '★ Meta Llama 3.3 70B Fast (Free)',
+      cf_gemma4: 'Google Gemma 4 26B (Free)',
+      cf_llama4: 'Meta Llama 4 Scout (Free)',
+      cf_qwen_coder: 'Qwen 2.5 Coder 32B (Free)',
+      cf_deepseek: 'DeepSeek V4.1 Flash (Free)',
+      cf_llama31: 'Meta Llama 3.1 8B Fast (Free)',
+    };
+
     function onPortalProviderChange() {
       const sel = document.getElementById('portalAiProvider');
       const inp = document.getElementById('portalByokKey');
@@ -2820,7 +2899,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       } else {
         inp.placeholder = 'Optional: Paste your Gemini, OpenAI, or Claude API key for unlimited chat';
         link.style.display = 'none';
-        if (pill) pill.textContent = '● Meta Llama 3.1 + Vision (Free)';
+        if (pill) pill.textContent = '● ' + (portalFreeLabels[p] || 'Meta Llama 3.3 70B Fast (Free)');
       }
     }
 
@@ -2839,9 +2918,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         ban.textContent = '✕ Paste your Gemini, OpenAI, or Claude API key first.';
         return;
       }
-      // Auto-detect provider from key prefix if still on llama
-      let provider = sel ? sel.value : 'llama';
-      if (provider === 'llama') {
+      // Auto-detect provider from key prefix if still on a free Cloudflare model
+      let provider = sel ? sel.value : 'cf_llama33';
+      if (provider.startsWith('cf_') || provider === 'llama') {
         if (key.startsWith('sk-ant-')) provider = 'claude';
         else if (key.startsWith('sk-')) provider = 'openai';
         else provider = 'gemini';
@@ -2918,7 +2997,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           { role: 'user', content: userPrompt },
         ];
         const webOn = Boolean(document.getElementById('portalWebSearch')?.checked);
-        const aiProvider = document.getElementById('portalAiProvider')?.value || 'llama';
+        const aiProvider = document.getElementById('portalAiProvider')?.value || 'cf_llama33';
         const serperKey = (document.getElementById('portalSerperKey')?.value || '').trim();
         const tavilyKey = (document.getElementById('portalTavilyKey')?.value || '').trim();
         const byokKey = (document.getElementById('portalByokKey')?.value || '').trim();
@@ -3151,6 +3230,7 @@ export default {
         let body: {
           messages?: Array<{ role?: string; content?: string }>;
           image_data_url?: string;
+          model_key?: string;
         };
         try {
           body = (await request.json()) as typeof body;
@@ -3168,54 +3248,11 @@ export default {
         if (cleanMsgs.length === 0) {
           return jsonResponse({ error: "At least one message is required." }, 400);
         }
-
-        const extractText = (out: unknown): string => {
-          if (!out) return "";
-          if (typeof out === "string") return out.trim();
-          const obj = out as Record<string, unknown>;
-          if (typeof obj.response === "string") return obj.response.trim();
-          if (typeof obj.result === "string") return obj.result.trim();
-          const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
-          if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
-          return "";
-        };
-
+        const modelKey = String(body.model_key ?? "cf_llama33").trim();
         const imageDataUrl = String(body.image_data_url ?? "").trim();
         try {
-          if (imageDataUrl.startsWith("data:image/")) {
-            try {
-              const visOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
-                messages: cleanMsgs,
-                image: imageDataUrl,
-                max_tokens: 800,
-              });
-              const txt = extractText(visOut);
-              if (txt) {
-                return jsonResponse({ ok: true, model: "JN Cloud AI (Meta Llama 3.2 Vision)", answer: txt });
-              }
-            } catch {
-              // Fall back to text Llama below if vision model unavailable
-            }
-          }
-
-          let out: unknown;
-          let modelLabel = "JN Cloud AI (Meta Llama 3.1)";
-          try {
-            out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
-              messages: cleanMsgs,
-              max_tokens: 900,
-            });
-          } catch {
-            out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-              messages: cleanMsgs,
-              max_tokens: 900,
-            });
-          }
-          const answer = extractText(out);
-          if (!answer) {
-            return jsonResponse({ error: "Workers AI returned an empty response." }, 502);
-          }
-          return jsonResponse({ ok: true, model: modelLabel, answer });
+          const out = await runCloudflareFreeAI(env.AI, modelKey, cleanMsgs, imageDataUrl);
+          return jsonResponse({ ok: true, model: `JN Cloud AI (${out.label})`, answer: out.answer });
         } catch (err) {
           console.error(JSON.stringify({ event: "workers_ai_error", msg: err instanceof Error ? err.message : String(err) }));
           return jsonResponse({ error: err instanceof Error ? err.message : "Cloud AI inference failed" }, 502);
@@ -3386,8 +3423,8 @@ export default {
       }
 
       const byokKey = String(body.byok_key ?? "").trim();
-      let aiProvider = String(body.ai_provider ?? "llama").trim().toLowerCase();
-      if (byokKey && aiProvider === "llama") {
+      let aiProvider = String(body.ai_provider ?? "cf_llama33").trim().toLowerCase();
+      if (byokKey && (aiProvider.startsWith("cf_") || aiProvider === "llama")) {
         if (byokKey.startsWith("sk-ant-")) aiProvider = "claude";
         else if (byokKey.startsWith("sk-")) aiProvider = "openai";
         else aiProvider = "gemini";
@@ -3568,52 +3605,13 @@ export default {
       if (!env.AI) {
         return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
       }
-
       const cleanMsgs = [{ role: "system", content: sysPrompt }, ...userMsgs];
-      const extractText = (out: unknown): string => {
-        if (!out) return "";
-        if (typeof out === "string") return out.trim();
-        const obj = out as Record<string, unknown>;
-        if (typeof obj.response === "string") return obj.response.trim();
-        if (typeof obj.result === "string") return obj.result.trim();
-        const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
-        if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
-        return "";
-      };
       try {
-        if (imageDataUrl.startsWith("data:image/")) {
-          try {
-            const visOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
-              messages: cleanMsgs,
-              image: imageDataUrl,
-              max_tokens: 800,
-            });
-            const txt = extractText(visOut);
-            if (txt) {
-              return jsonResponse({
-                ok: true,
-                model: "Meta Llama 3.2 Vision",
-                answer: txt,
-                web_source: webInfo.source,
-                cached: webInfo.cached,
-                remaining: rl.remaining,
-                limit: rl.limit,
-              });
-            }
-          } catch {}
-        }
-        let out: unknown;
-        try {
-          out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", { messages: cleanMsgs, max_tokens: 900 });
-        } catch {
-          out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { messages: cleanMsgs, max_tokens: 900 });
-        }
-        const answer = extractText(out);
-        if (!answer) return jsonResponse({ error: "AI returned an empty response." }, 502);
+        const out = await runCloudflareFreeAI(env.AI, aiProvider, cleanMsgs, imageDataUrl);
         return jsonResponse({
           ok: true,
-          model: "Meta Llama 3.1",
-          answer,
+          model: out.label,
+          answer: out.answer,
           web_source: webInfo.source,
           cached: webInfo.cached,
           remaining: rl.remaining,

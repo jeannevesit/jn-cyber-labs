@@ -83,7 +83,11 @@ func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (strin
 	}
 	msgs = append(msgs, map[string]string{"role": "user", "content": userText})
 
-	payloadMap := map[string]any{"messages": msgs}
+	modelKey := "cf_llama33"
+	if strings.HasPrefix(req.Mode, "cf_") {
+		modelKey = req.Mode
+	}
+	payloadMap := map[string]any{"messages": msgs, "model_key": modelKey}
 	if imageDataURL != "" {
 		payloadMap["image_data_url"] = imageDataURL
 	}

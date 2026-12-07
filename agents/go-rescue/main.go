@@ -203,9 +203,16 @@ func main() {
 	mux.HandleFunc("/api/llm/download", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, 200, getLlamaDownloadStatus())
+			writeJSON(w, 200, map[string]any{
+				"status":  getLlamaDownloadStatus(),
+				"catalog": offlineModelCatalog,
+			})
 		case http.MethodPost:
-			writeJSON(w, 200, startLocalLlamaDownload())
+			var req struct {
+				ModelID string `json:"model_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			writeJSON(w, 200, startLocalLlamaDownload(req.ModelID))
 		default:
 			writeJSON(w, 405, map[string]string{"error": "GET or POST required"})
 		}
@@ -330,18 +337,20 @@ func main() {
 			}
 		}
 
-		switch effectiveMode {
-		case "cloud_llama":
+		if strings.HasPrefix(effectiveMode, "cf_") || effectiveMode == "cloud_llama" {
 			ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "JN Cloud AI Error",
-					"answer":   fmt.Sprintf("Could not reach JN Cloud AI (Meta Llama): %v\n\nMake sure you launched JN AI from your portal 1-liner, or paste a Gemini / OpenAI / Claude API key.", err),
+					"answer":   fmt.Sprintf("Could not reach JN Cloud AI: %v\n\nMake sure you launched JN AI from your portal 1-liner, or paste a Gemini / OpenAI / Claude API key.", err),
 				})
 				return
 			}
 			writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
 			return
+		}
+
+		switch effectiveMode {
 
 		case "gemini":
 			if apiKey == "" {
