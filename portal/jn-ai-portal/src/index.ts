@@ -862,7 +862,7 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
+      ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob:; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; form-action 'self'; frame-ancestors 'none';"
       : "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
@@ -2433,10 +2433,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       </div>
       <div class="row" style="gap:8px;">
         ${accountBtns}
+        <span class="pill med" id="offlineStatusPill" style="display:none;">✈️ Offline Mode</span>
         <button class="rain-toggle" id="btnInstallPwa" type="button" onclick="installPwaApp()" style="display:none; border-color:rgba(16,185,129,0.55); color:#34D399;">📲 Install App</button>
         <button class="rain-toggle" id="btnThemeMode" type="button" onclick="toggleThemeMode()">☀️ Light</button>
         <button class="rain-toggle" id="btnMatrixRain" type="button" onclick="toggleMatrixRain()">Matrix Rain: ON</button>
-        <form method="POST" action="/logout"><button class="logout" type="submit">${logoutLabel}</button></form>
+        <form method="POST" action="/logout" onsubmit="clearOfflineShellCache()"><button class="logout" type="submit">${logoutLabel}</button></form>
       </div>
     </div>
     <div id="accountHistoryDrawer" class="card" style="display:none; margin-bottom:16px;"></div>
@@ -2524,6 +2525,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
                 <option value="cf_deepseek">DeepSeek V4.1 Flash (Free · Deep Reasoning)</option>
                 <option value="cf_llama31">Meta Llama 3.1 8B Fast (Free · Ultra-Fast)</option>
               </optgroup>
+              <optgroup label="✈️ Offline / Airplane Mode (On-Device WebGPU)">
+                <option value="local_webgpu">✈️ On-Device Offline AI (Llama 3.2 1B · Works Without Wi-Fi)</option>
+              </optgroup>
               <optgroup label="Your Own API Key (Unlimited)">
                 <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
                 <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
@@ -2533,6 +2537,10 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85); white-space:nowrap;">
               <input type="checkbox" id="portalWebSearch" checked /> 🌐 Live News &amp; Web
             </label>
+          </div>
+          <div class="row" style="justify-content:space-between; gap:8px; padding:7px 9px; border-radius:9px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.22);">
+            <div style="font-size:12px; color:#CBD5E1;" id="offlineAiStatusText">✈️ <strong>Airplane Mode AI:</strong> Download once on Wi-Fi (~750 MB) to chat with zero internet.</div>
+            <button class="btn sec sm" type="button" id="btnDownloadOfflineAi" onclick="initOfflineAiModel()">⬇️ Download Offline AI</button>
           </div>
           <div class="row" style="gap:8px;">
             <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Gemini, OpenAI, or Claude API key" style="padding:7px 10px; font-size:12.5px;" />
@@ -3739,12 +3747,23 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
 
       const aEl = document.createElement('div');
       aEl.className = 'ai-bubble bot';
-      aEl.innerHTML = '<div class="ai-meta"><span>JN AI · META LLAMA</span></div>Thinking…';
+      const selectedProv = document.getElementById('portalAiProvider')?.value || 'cf_llama33';
+      const useOfflineLocal = selectedProv === 'local_webgpu' || (!navigator.onLine);
+      aEl.innerHTML = '<div class="ai-meta"><span>' + (useOfflineLocal ? '✈️ ON-DEVICE OFFLINE AI' : 'JN AI · META LLAMA') + '</span></div>Thinking…';
       box.appendChild(aEl);
       box.scrollTop = box.scrollHeight;
       if (btn) btn.disabled = true;
 
       try {
+        if (useOfflineLocal) {
+          const localReply = await runOnDeviceOfflineAi(userPrompt);
+          aEl.innerHTML = '<div class="ai-meta"><span>✈️ ON-DEVICE OFFLINE AI (LLAMA 3.2 1B · WEBGPU)</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(localReply);
+          const cpBtn = aEl.querySelector('button');
+          if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(localReply).then(() => showToast('Reply copied!')); });
+          portalChatHistory.push({ role: 'user', content: userPrompt });
+          portalChatHistory.push({ role: 'assistant', content: localReply });
+          return;
+        }
         const msgs = [
           ...portalChatHistory.slice(-10),
           { role: 'user', content: userPrompt },
@@ -3793,6 +3812,107 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         if (btn) btn.disabled = false;
         box.scrollTop = box.scrollHeight;
       }
+    }
+
+    // ---- Offline PWA Service Worker + On-Device WebGPU Offline AI (Airplane Mode) ----
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    function clearOfflineShellCache() {
+      try { if (window.caches) caches.delete('jn-ai-shell-v1'); } catch {}
+    }
+    function syncOfflineIndicator() {
+      const pill = document.getElementById('offlineStatusPill');
+      const isOff = !navigator.onLine;
+      if (pill) pill.style.display = isOff ? 'inline-block' : 'none';
+      if (isOff) {
+        const mp = document.getElementById('portalModelPill');
+        if (mp) mp.textContent = localStorage.getItem('jn_offline_ai_ready') === '1' ? '✈️ Offline AI Ready' : '✈️ Offline Mode';
+      }
+    }
+    window.addEventListener('online', syncOfflineIndicator);
+    window.addEventListener('offline', syncOfflineIndicator);
+    syncOfflineIndicator();
+
+    const OFFLINE_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+    let offlineAiEngine = null;
+    let offlineAiLoading = false;
+
+    if (localStorage.getItem('jn_offline_ai_ready') === '1') {
+      const st = document.getElementById('offlineAiStatusText');
+      const bt = document.getElementById('btnDownloadOfflineAi');
+      if (st) st.innerHTML = '✅ <strong>Airplane Mode AI Downloaded:</strong> Ready to chat even with Wi-Fi &amp; cellular OFF.';
+      if (bt) bt.textContent = '✓ Load Offline AI';
+    }
+
+    async function initOfflineAiModel() {
+      const st = document.getElementById('offlineAiStatusText');
+      const bt = document.getElementById('btnDownloadOfflineAi');
+      if (offlineAiEngine) {
+        showToast('Offline AI is loaded and ready for Airplane Mode!');
+        return offlineAiEngine;
+      }
+      if (offlineAiLoading) {
+        showToast('Offline AI is currently downloading/loading…');
+        return null;
+      }
+      if (!navigator.gpu) {
+        const msg = '⚠️ Your browser/device does not have WebGPU enabled. On iPhone, use iOS 26+ Safari or Chrome on a modern device (iPhone 15/16/17 or Android Chrome).';
+        if (st) st.innerHTML = msg;
+        showToast('WebGPU not supported on this device/browser.');
+        throw new Error('WebGPU is required for on-device Offline AI on this device.');
+      }
+      offlineAiLoading = true;
+      if (bt) { bt.disabled = true; bt.textContent = '⏳ Loading…'; }
+      if (st) st.innerHTML = '⏳ Connecting to WebGPU runtime &amp; checking cached model…';
+      try {
+        const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+        offlineAiEngine = await webllm.CreateMLCEngine(OFFLINE_MODEL_ID, {
+          initProgressCallback: (report) => {
+            const pct = typeof report?.progress === 'number' ? Math.round(report.progress * 100) : 0;
+            const txt = report?.text || ('Loading ' + pct + '%');
+            if (st) st.innerHTML = '⬇️ <strong>Offline AI (' + pct + '%):</strong> ' + esc(txt.slice(0, 90));
+            if (bt) bt.textContent = pct < 100 ? ('⬇️ ' + pct + '%') : '✓ Ready';
+          },
+        });
+        try { localStorage.setItem('jn_offline_ai_ready', '1'); } catch {}
+        if (st) st.innerHTML = '✅ <strong>Airplane Mode AI Ready!</strong> Works 100% offline with zero Wi-Fi or 5G.';
+        if (bt) { bt.disabled = false; bt.textContent = '✅ Ready Offline'; }
+        const mp = document.getElementById('portalModelPill');
+        if (mp) mp.textContent = '✈️ Llama 3.2 1B (Offline)';
+        showToast('Offline AI ready! You can now chat in Airplane Mode.');
+        return offlineAiEngine;
+      } catch (e) {
+        if (st) st.innerHTML = '⚠️ Could not load Offline AI: ' + esc(e.message || 'Unknown error');
+        if (bt) { bt.disabled = false; bt.textContent = '⬇️ Retry Download'; }
+        throw e;
+      } finally {
+        offlineAiLoading = false;
+      }
+    }
+
+    async function runOnDeviceOfflineAi(promptText) {
+      if (!offlineAiEngine) {
+        if (!navigator.onLine && localStorage.getItem('jn_offline_ai_ready') !== '1') {
+          throw new Error('✈️ You are offline (Airplane Mode). Reconnect to Wi-Fi once, tap ⚙️ → "⬇️ Download Offline AI", and you will be able to chat completely offline!');
+        }
+        await initOfflineAiModel();
+      }
+      if (!offlineAiEngine) {
+        throw new Error('Offline AI engine is still initializing. Please try again in a few seconds.');
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const msgs = [
+        { role: 'system', content: 'You are JN AI running 100% offline on the user device in Airplane Mode. Today is ' + todayIso + '. Reply concisely in the same language the user writes in.' },
+        ...portalChatHistory.slice(-6),
+        { role: 'user', content: promptText },
+      ];
+      const out = await offlineAiEngine.chat.completions.create({
+        messages: msgs,
+        temperature: 0.6,
+        max_tokens: 600,
+      });
+      return out?.choices?.[0]?.message?.content?.trim() || 'No offline response generated.';
     }
 
     function toggleAiSettings() {
@@ -4654,6 +4774,77 @@ export default {
         headers: {
           "Content-Type": "application/manifest+json; charset=utf-8",
           "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
+    if (url.pathname === "/sw.js" && request.method === "GET") {
+      const swCode = `const SHELL_CACHE = 'jn-ai-shell-v1';
+const STATIC_ASSETS = ['/manifest.webmanifest', '/icon.svg'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(STATIC_ASSETS)).catch(() => {}));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const u = new URL(req.url);
+  if (u.hostname === 'esm.run' || u.hostname === 'cdn.jsdelivr.net') {
+    event.respondWith(
+      caches.open('jn-ai-offline-libs-v1').then((cache) =>
+        cache.match(req).then((hit) => hit || fetch(req).then((res) => {
+          if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+          return res;
+        }))
+      )
+    );
+    return;
+  }
+  if (u.origin !== self.location.origin) return;
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/auth/') || u.pathname.startsWith('/download/')) return;
+
+  if (u.pathname === '/' || u.pathname === '/manifest.webmanifest' || u.pathname === '/icon.svg') {
+    event.respondWith(
+      fetch(req)
+        .then(async (res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            if (u.pathname === '/') {
+              const txt = await res.clone().text();
+              if (txt.includes('id="portalChatBox"')) {
+                const c = await caches.open(SHELL_CACHE);
+                await c.put('/', clone);
+              }
+            } else {
+              const c = await caches.open(SHELL_CACHE);
+              await c.put(req, clone);
+            }
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match(u.pathname === '/' ? '/' : req);
+          if (cached) return cached;
+          return new Response('<!DOCTYPE html><html><body style="font-family:sans-serif;background:#070B09;color:#F8FAFC;padding:28px;"><h2>✈️ Offline Mode</h2><p>Open JN AI once while online to cache the app for Airplane Mode.</p></body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          });
+        })
+    );
+  }
+});`;
+      return new Response(swCode, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache",
+          "Service-Worker-Allowed": "/",
         },
       });
     }
