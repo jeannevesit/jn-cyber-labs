@@ -1636,7 +1636,16 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       border: 1px solid rgba(16, 185, 129, 0.34);
       box-shadow: 0 24px 54px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(52, 211, 153, 0.22);
     }
-    @media (max-width: 860px) { .hero-3d { grid-template-columns: 1fr; } .vault-stage { display: none; } }
+    @media (max-width: 860px) {
+      .hero-3d { grid-template-columns: 1fr; }
+      .vault-stage { display: none; }
+      .tab[data-tab="fleet"],
+      .tab[data-tab="downloads"],
+      .tab[data-tab="virus"] { display: none !important; }
+      .tab[data-tab="mobile"] { order: 1; }
+      .tab[data-tab="ai"] { order: 2; }
+      .tab[data-tab="webscan"] { order: 3; }
+    }
     .hero-title { font-size: 30px; font-weight: 800; line-height: 1.15; letter-spacing: -0.5px; margin: 10px 0; }
     .vault-stage {
       perspective: 1100px; height: 240px; position: relative; display: flex; align-items: center; justify-content: center;
@@ -1836,13 +1845,17 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       .kicker { font-size: 10px; }
       .rain-toggle, .logout { min-height: 40px; font-size: 12px; padding: 8px 10px; text-align: center; }
 
-      /* Smooth horizontal scrollable native-style tab bar */
+      /* Mobile-first 3-tab layout: Mobile Toolkit -> AI Assistant -> Website Security Check */
       .tabs {
         flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
-        scrollbar-width: none; gap: 7px; margin-bottom: 14px; padding-bottom: 2px;
+        scrollbar-width: none; gap: 6px; margin-bottom: 14px; padding-bottom: 2px;
       }
       .tabs::-webkit-scrollbar { display: none; }
-      .tab { flex: 0 0 auto; white-space: nowrap; padding: 10px 13px; font-size: 12.5px; min-height: 42px; }
+      .tab {
+        flex: 1 1 0; white-space: normal; text-align: center; line-height: 1.2;
+        padding: 9px 7px; font-size: 12px; min-height: 44px;
+        display: flex; align-items: center; justify-content: center;
+      }
 
       /* Hero & Cards */
       .hero-3d { padding: 18px 15px; border-radius: 16px; gap: 14px; margin-bottom: 14px; }
@@ -2147,9 +2160,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <div class="title">On-the-Go Cyber Defense Toolkit for iPhone &amp; Android</div>
             <div class="notes">Install JN AI directly to your phone's Home Screen as a full-screen app — check suspicious WhatsApp/SMS screenshots, inspect QR codes without opening links, verify password leaks privately, and X-ray your Wi-Fi connection.</div>
           </div>
-          <button class="btn sm" type="button" onclick="installPwaApp()">📲 Install on Phone</button>
+          <button class="btn sm" id="btnInstallPhoneCard" type="button" onclick="installPwaApp()">📲 Add App to Home Screen</button>
         </div>
-        <div id="pwaInstallHint" class="muted" style="display:none; margin-top:8px; padding:10px 12px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); color:#A7F3D0;"></div>
+        <div id="pwaInstallHint" style="display:none; margin-top:12px; padding:14px; border-radius:12px; background:rgba(3,16,10,0.92); border:1px solid rgba(16,185,129,0.42); color:#E6F4ED;"></div>
       </div>
 
       <div class="threat-grid">
@@ -3275,6 +3288,16 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       showToast('JN AI installed on your device!');
     });
 
+    const isMobileViewport = () => Boolean(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+    const isStandaloneApp = () => Boolean(
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+    );
+    if (isStandaloneApp()) {
+      const bCard = document.getElementById('btnInstallPhoneCard');
+      if (bCard) bCard.style.display = 'none';
+    }
+
     async function installPwaApp() {
       const hint = document.getElementById('pwaInstallHint');
       if (deferredPwaPrompt) {
@@ -3288,14 +3311,36 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
       const ua = navigator.userAgent || '';
       const isIos = /iPhone|iPad|iPod/i.test(ua);
-      const msg = isIos
-        ? 'On iPhone / iPad Safari: tap the Share icon (⬆️) at the bottom bar, then tap "Add to Home Screen" → "Add".'
-        : 'On Android Chrome / Desktop: open the browser menu (⋮) and tap "Install app" or "Add to Home screen".';
       if (hint) {
+        if (hint.style.display === 'block') {
+          hint.style.display = 'none';
+          return;
+        }
         hint.style.display = 'block';
-        hint.textContent = msg;
+        if (isIos) {
+          hint.innerHTML =
+            '<div style="font-weight:800; font-size:14px; color:#34D399; margin-bottom:10px;">📱 3 Quick Taps to Add JN AI on iPhone Safari</div>' +
+            '<div style="display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.45;">' +
+              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">1</span>' +
+                '<div>Tap the <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">≡</strong> menu next to <strong>ai.jeannevesit.com</strong> <span style="color:#8FB6A2;">(or <strong>•••</strong> / Share icon on older iOS)</span></div>' +
+              '</div>' +
+              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">2</span>' +
+                '<div>Tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">⬆️ Share</strong></div>' +
+              '</div>' +
+              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">3</span>' +
+                '<div>Scroll down and tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">＋ Add to Home Screen</strong> → <strong>Add</strong></div>' +
+              '</div>' +
+            '</div>' +
+            '<div style="font-size:11.5px; color:#8FB6A2; margin-top:9px;">Apple requires these 3 taps in Safari to save web apps without going through the App Store.</div>';
+        } else {
+          hint.innerHTML =
+            '<div style="font-weight:800; font-size:14px; color:#34D399; margin-bottom:8px;">📲 Install JN AI on Android / Desktop</div>' +
+            '<div style="font-size:13px; line-height:1.5;">Tap the browser menu <strong>(⋮)</strong> in the top-right corner and tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.</div>';
+        }
       }
-      showToast(isIos ? 'Safari: Share (⬆️) → Add to Home Screen' : 'Browser Menu (⋮) → Install App');
     }
 
     function switchPortalTab(tabKey) {
@@ -3423,13 +3468,49 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       if (btn) btn.textContent = '📸 Start Live QR Scanner';
     }
 
-    function sendQrLinkToThreatScanner(rawUrl) {
+    async function sendQrLinkToThreatScanner(rawUrl) {
       stopQrCamera();
-      switchPortalTab('virus');
-      const inp = document.getElementById('threatUrlInput');
-      if (inp) {
-        inp.value = rawUrl;
-        runThreatUrlScan();
+      if (!isMobileViewport()) {
+        switchPortalTab('virus');
+        const inp = document.getElementById('threatUrlInput');
+        if (inp) {
+          inp.value = rawUrl;
+          runThreatUrlScan();
+        }
+        return;
+      }
+      const out = document.getElementById('qrScanOut');
+      if (!out) return;
+      let resBox = document.getElementById('qrInlineThreatOut');
+      if (!resBox) {
+        resBox = document.createElement('div');
+        resBox.id = 'qrInlineThreatOut';
+        resBox.style.marginTop = '10px';
+        out.appendChild(resBox);
+      }
+      resBox.innerHTML = '<div class="muted">🛡️ Scanning QR link safely (Malware DNS, phishing &amp; redirects)…</div>';
+      try {
+        const res = await fetch('/api/threat/url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: rawUrl }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Link scan failed');
+        const verdict = String(d.verdict || 'UNKNOWN').toUpperCase();
+        const isBad = verdict === 'MALICIOUS' || verdict === 'HIGH' || (d.risk_score || 0) >= 60;
+        const isWarn = !isBad && (verdict === 'SUSPICIOUS' || verdict === 'MEDIUM' || (d.risk_score || 0) >= 25);
+        const border = isBad ? 'rgba(248,113,113,0.55)' : isWarn ? 'rgba(251,191,36,0.55)' : 'rgba(16,185,129,0.5)';
+        const bg = isBad ? 'rgba(127,29,29,0.25)' : isWarn ? 'rgba(120,53,15,0.22)' : 'rgba(16,185,129,0.12)';
+        const color = isBad ? '#FCA5A5' : isWarn ? '#FDE68A' : '#6EE7B7';
+        const summary = (d.findings || []).slice(0, 4).map((f) => '<li>' + esc(f.title || f.detail || String(f)) + '</li>').join('');
+        resBox.innerHTML =
+          '<div style="padding:11px 12px; border-radius:10px; border:1px solid ' + border + '; background:' + bg + '; color:' + color + '; font-size:12.5px;">' +
+            '<strong>' + (isBad ? '🚨 DANGER: ' : isWarn ? '⚠️ CAUTION: ' : '✅ SAFE: ') + esc(verdict) + '</strong> (Risk ' + esc(String(d.risk_score ?? 0)) + '/100)' +
+            (summary ? '<ul style="margin:6px 0 0 18px;">' + summary + '</ul>' : '') +
+          '</div>';
+      } catch (e) {
+        resBox.innerHTML = '<div class="muted" style="color:#F87171;">Scan error: ' + esc(e.message) + '</div>';
       }
     }
 
@@ -3651,7 +3732,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
     }
 
-    refreshFleet();
+    if (isMobileViewport()) {
+      switchPortalTab('mobile');
+    } else {
+      refreshFleet();
+    }
     setInterval(() => {
       if (!document.hidden && document.getElementById('tab-fleet')?.classList.contains('active')) {
         refreshFleet();
