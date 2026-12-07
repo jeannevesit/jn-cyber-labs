@@ -53,12 +53,12 @@ func getCloudCredentials() (string, string, bool) {
 }
 
 func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (string, string, error) {
-	baseURL, token, ok := getCloudCredentials()
-	if !ok {
-		return "", "", fmt.Errorf("not connected to JN AI Cloud Portal")
+	baseURL, token, linked := getCloudCredentials()
+	if baseURL == "" {
+		baseURL = defaultCloudPortalURL
 	}
 
-	systemMsg := "You are JN AI, a defensive cybersecurity, IT troubleshooting, Excel, and coding assistant. Be accurate, clear, and concise. Only recommend safe, defensive actions.\n\nCurrent Machine Triage Context:\n" + sysCtx
+	systemMsg := "You are JN AI (PC & Mac Fix), a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant. Today's date is " + time.Now().UTC().Format("2006-01-02") + ". Reply in the same language the user writes in. Be accurate, clear, concise, and strictly defensive.\n\nCurrent Machine Triage Context:\n" + sysCtx
 	if req.WebSearch {
 		if snippets := fetchFreeWebSnippets(req.Question); snippets != "" {
 			systemMsg += "\n\nLive Web Search Results:\n" + snippets
@@ -93,12 +93,20 @@ func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (strin
 	}
 	body, _ := json.Marshal(payloadMap)
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/agent/ai", bytes.NewReader(body))
+	endpoint := baseURL + "/api/public/ai"
+	if linked && token != "" {
+		endpoint = baseURL + "/api/agent/ai"
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", "", err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+token)
+	httpReq.Header.Set("X-JN-Client", "PC-Mac-Fix-Desktop/2.0")
+	if linked && token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+token)
+	}
 
 	aiClient := &http.Client{Timeout: 45 * time.Second}
 	resp, err := aiClient.Do(httpReq)

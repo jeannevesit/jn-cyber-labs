@@ -342,7 +342,7 @@ func main() {
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "JN Cloud AI Error",
-					"answer":   fmt.Sprintf("Could not reach JN Cloud AI: %v\n\nMake sure you launched JN AI from your portal 1-liner, or paste a Gemini / OpenAI / Claude API key.", err),
+					"answer":   fmt.Sprintf("Could not reach JN Cloud AI: %v\n\nCheck your Internet connection, click '⬇ Download Local AI' for offline use, or paste a Gemini / OpenAI / Claude API key.", err),
 				})
 				return
 			}
@@ -458,20 +458,18 @@ func main() {
 				})
 				return
 			}
-			// No local/USB LLM running: automatically use free JN Cloud AI (Meta Llama 3.1) when connected!
+			// No local/USB LLM running: automatically use free JN Cloud AI (Meta Llama 3.3 70B Fast) directly!
 			if effectiveMode == "auto" {
-				if _, _, cloudOK := getCloudCredentials(); cloudOK {
-					ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
-					if err == nil {
-						writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
-						return
-					}
-					writeJSON(w, 200, map[string]string{
-						"provider": "JN Cloud AI Error",
-						"answer":   fmt.Sprintf("Could not reach JN Cloud AI (Meta Llama): %v", err),
-					})
+				ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
+				if err == nil {
+					writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
 					return
 				}
+				writeJSON(w, 200, map[string]string{
+					"provider": "JN Cloud AI Error",
+					"answer":   fmt.Sprintf("Could not reach JN Cloud AI: %v\n\nCheck your Internet connection, click '⬇ Download Local AI' for offline use, or paste a Gemini / OpenAI / Claude API key.", err),
+				})
+				return
 			}
 		}
 

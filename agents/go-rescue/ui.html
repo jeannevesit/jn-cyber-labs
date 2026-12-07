@@ -482,9 +482,9 @@
   <main>
     <div class="header">
       <div>
-        <div class="header-kicker"><span class="pulse-dot"></span> NEURAL SECURITY &amp; REPAIR CONSOLE</div>
-        <h1 id="pc-title">JN AI — Cyber Vault 3D Edition</h1>
-        <p id="header-sub">Auto-Admin UAC · Meta Llama AI · Live Web Search · Allowlisted Repairs</p>
+        <div class="header-kicker"><span class="pulse-dot"></span> SECURITY, CLEANUP &amp; AI SUITE</div>
+        <h1 id="pc-title">PC &amp; Mac Fix — Security &amp; AI</h1>
+        <p id="header-sub">Auto-Admin · Free Meta Llama 3.3 70B &amp; Gemma 4 · Live Web Search · Safe 1-Click Repairs</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn-primary" id="btn-scan">▶ Run Full System &amp; Network Scan</button>
@@ -1399,7 +1399,7 @@
       const headerSub = document.getElementById("header-sub");
       const welcomeSub = document.getElementById("welcome-sub");
 
-      if (grpCloud) grpCloud.hidden = !cloudLinked;
+      if (grpCloud) grpCloud.hidden = !d.online;
       if (hasLocalAI) {
         if (optLocal) {
           optLocal.hidden = false;
@@ -1413,19 +1413,19 @@
         if (isUSBMode && welcomeSub) welcomeSub.textContent = "100% Offline USB AI · Live Web Search · Paste Screenshots (Cmd+V / Ctrl+V) or Drop PDFs";
       } else {
         if (optLocal) optLocal.hidden = true;
-        if (optAuto) optAuto.textContent = cloudLinked ? "★ Auto (Meta Llama 3.3 70B → API Key)" : "★ Auto (API Key / Local AI)";
+        if (optAuto) optAuto.textContent = d.online ? "★ Auto (Meta Llama 3.3 70B Free → API Key)" : "★ Auto (Download Local AI for Offline)";
       }
 
       const statusPill = document.getElementById("llm-status");
       if (hasLocalAI) {
         statusPill.textContent = `● ${d.local_llm}`;
         statusPill.style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--accent)";
-      } else if (cloudLinked) {
-        statusPill.textContent = "● JN Cloud AI · Meta Llama 3.3 70B Ready";
+      } else if (d.online) {
+        statusPill.textContent = "● ★ Meta Llama 3.3 70B Fast · Ready";
         statusPill.style.color = "var(--green)";
       } else {
-        statusPill.textContent = "● Ready · API Key or Download Local AI";
-        statusPill.style.color = "var(--accent2)";
+        statusPill.textContent = "● Offline · Click Download Local AI";
+        statusPill.style.color = "var(--amber)";
       }
 
       if (d.llm_download && (d.llm_download.active || d.llm_download.done || d.llm_download.error)) {

@@ -3149,6 +3149,71 @@ export default {
       return jsonResponse({ ok: true, id, key: targetMeta.key, sizeBytes: body.byteLength, sha256, uploaded });
     }
 
+    // 1.5. Rate-Limited Free Cloud AI for Standalone Desktop App (PC & Mac Fix double-click mode)
+    if (url.pathname === "/api/public/ai" && request.method === "POST") {
+      if (!env.AI) {
+        return jsonResponse({ error: "Cloudflare Workers AI is not enabled on this portal." }, 503);
+      }
+      const clientHdr = request.headers.get("X-JN-Client") ?? "";
+      if (!clientHdr.startsWith("PC-Mac-Fix-Desktop/")) {
+        return jsonResponse({ error: "Desktop client header required." }, 403);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const ipBucket = `pub_${ip}`;
+      let body: {
+        messages?: Array<{ role?: string; content?: string }>;
+        image_data_url?: string;
+        model_key?: string;
+      };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON payload" }, 400);
+      }
+      const rawMsgs = Array.isArray(body.messages) ? body.messages : [];
+      const cleanMsgs = rawMsgs
+        .slice(-10)
+        .map((m) => ({
+          role: m.role === "system" || m.role === "assistant" ? m.role : "user",
+          content: String(m.content ?? "").slice(0, 4500),
+        }))
+        .filter((m) => m.content.trim().length > 0);
+      if (cleanMsgs.length === 0) {
+        return jsonResponse({ error: "At least one message is required." }, 400);
+      }
+      let modelKey = String(body.model_key ?? "cf_llama33").trim();
+      const wantsPro = modelKey !== "cf_llama31";
+      const rl = checkAndRecordRateLimit(ipBucket, "chat", wantsPro);
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            error: `Free hourly quota reached (${rl.limit} msgs/hr). Wait ${Math.ceil(rl.retryAfterSec / 60)} min, click 'Download Local AI' for unlimited offline AI, or paste your own API key.`,
+            retry_after_sec: rl.retryAfterSec,
+          },
+          429,
+        );
+      }
+      if (rl.autoDowngraded) {
+        modelKey = "cf_llama31";
+      }
+      const imageDataUrl = String(body.image_data_url ?? "").trim();
+      try {
+        const out = await runCloudflareFreeAI(env.AI, modelKey, cleanMsgs, imageDataUrl);
+        const label = rl.autoDowngraded ? `JN Cloud AI (${out.label} · Auto-Fast)` : `JN Cloud AI (${out.label})`;
+        return jsonResponse({
+          ok: true,
+          model: label,
+          answer: out.answer,
+          remaining: rl.remaining,
+          limit: rl.limit,
+          pro_remaining: rl.proRemaining,
+        });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "public_ai_error", msg: err instanceof Error ? err.message : String(err) }));
+        return jsonResponse({ error: err instanceof Error ? err.message : "Cloud AI inference failed" }, 502);
+      }
+    }
+
     // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Session-Scoped Bearer Token)
     if (url.pathname.startsWith("/api/agent/")) {
       if (!env.SESSION_SECRET) return jsonResponse({ error: "Portal not configured" }, 503);
