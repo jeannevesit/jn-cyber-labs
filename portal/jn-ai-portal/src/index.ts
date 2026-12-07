@@ -1139,7 +1139,7 @@ function renderLoginPage(errorMessage = ""): Response {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Cyber Vault 3D Portal</title>
+  <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -1201,9 +1201,9 @@ function renderLoginPage(errorMessage = ""): Response {
       <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
       <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div class="kicker">// JN CYBER LABS · CYBER VAULT 3D</div>
-    <h1>JN AI Command Portal</h1>
-    <p>Private distribution vault, isolated Cloud Fleet session console, and web security auditor. Enter your access password to start a private session.</p>
+    <div class="kicker">// JN CYBER LABS · PRIVATE ACCESS</div>
+    <h1>JN AI — Security &amp; AI Hub</h1>
+    <p>Private PC/Mac scanner, built-in Meta Llama AI assistant, app downloads, and website &amp; virus scanner. Enter your password to start a private session.</p>
     ${errHtml}
     <input type="password" name="password" placeholder="Access password" required autofocus />
     <button type="submit">Unlock Private Session</button>
@@ -1251,7 +1251,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JN AI — Cyber Vault 3D Command Center</title>
+  <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -1267,6 +1267,18 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       background-size: 48px 48px;
       mask-image: radial-gradient(circle at 50% 25%, black 25%, transparent 82%);
     }
+    #matrix-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 1; opacity: 0.17; transition: opacity 0.3s ease;
+    }
+    body.rain-off #matrix-canvas { opacity: 0; }
+    .rain-toggle {
+      background: rgba(16, 185, 129, 0.14); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.45);
+      padding: 8px 12px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 12px;
+      font-family: ui-monospace, monospace; transition: all 0.16s ease;
+    }
+    .rain-toggle:hover { background: rgba(16, 185, 129, 0.24); transform: translateY(-1px); }
+    .rain-toggle.off { background: rgba(148, 163, 184, 0.1); color: #94A3B8; border-color: rgba(148, 163, 184, 0.3); }
     .ambient-orb {
       position: fixed; width: 520px; height: 520px; border-radius: 50%; filter: blur(120px);
       pointer-events: none; z-index: 0; opacity: 0.18;
@@ -1337,9 +1349,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     }
     .v-front {
       inset: 0; transform: translate3d(-10px, 10px, 24px);
-      background: linear-gradient(145deg, rgba(13, 51, 36, 0.92), rgba(4, 18, 12, 0.96));
-      border: 1.5px solid rgba(16, 185, 129, 0.72);
-      box-shadow: -14px 26px 50px rgba(0, 0, 0, 0.65), 0 0 36px rgba(16, 185, 129, 0.22), inset 0 1px 0 rgba(167, 243, 208, 0.28);
+      background: linear-gradient(145deg, rgba(10, 40, 28, 0.98), rgba(3, 14, 10, 0.99));
+      border: 1.5px solid rgba(16, 185, 129, 0.75);
+      box-shadow: -14px 26px 50px rgba(0, 0, 0, 0.72), 0 0 36px rgba(16, 185, 129, 0.24), inset 0 1px 0 rgba(167, 243, 208, 0.28);
       display: flex; flex-direction: column; justify-content: space-between;
     }
     .v-score { font-size: 40px; font-weight: 900; color: #34D399; letter-spacing: -1px; text-shadow: 0 0 22px rgba(52,211,153,0.45); }
@@ -1477,9 +1489,33 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       border-radius: 999px; padding: 4px 10px; font-size: 11px; font-family: ui-monospace, monospace; cursor: pointer;
     }
     .chip-mini:hover { color: #34D399; border-color: #34D399; background: rgba(16,185,129,0.18); }
+
+    /* Portal AI Assistant (Meta Llama 3.1 + Vision) */
+    .ai-shell { display: flex; flex-direction: column; height: 70vh; min-height: 510px; }
+    .ai-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 4px; }
+    .ai-bubble { padding: 13px 16px; border-radius: 13px; font-size: 13.5px; line-height: 1.6; max-width: 86%; word-wrap: break-word; }
+    .ai-bubble.user { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.5); align-self: flex-end; white-space: pre-wrap; }
+    .ai-bubble.bot { background: rgba(3, 12, 8, 0.92); border: 1px solid rgba(16, 185, 129, 0.26); align-self: flex-start; }
+    .ai-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-family: ui-monospace, monospace; font-size: 10.5px; color: #34D399; font-weight: 700; margin-bottom: 6px; letter-spacing: 0.5px; text-transform: uppercase; }
+    .ai-bubble pre { background: #010503; border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 8px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 12px; color: #34D399; }
+    .ai-welcome { margin: auto; text-align: center; max-width: 780px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 8px; }
+    .ai-core { position: relative; width: 98px; height: 98px; display: flex; align-items: center; justify-content: center; perspective: 680px; }
+    .ai-core-orb { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 32% 30%, #ECFDF5 0%, #34D399 30%, #10B981 65%, #053B27 100%); box-shadow: 0 0 28px rgba(16,185,129,0.7), 0 0 54px rgba(34,211,238,0.28); }
+    .ai-ring { position: absolute; inset: 4px; border-radius: 50%; border: 1.6px solid rgba(34,211,238,0.75); animation: aiSpinA 9s linear infinite; pointer-events: none; }
+    .ai-ring.r2 { inset: 12px; border-color: rgba(52,211,153,0.68); animation: aiSpinB 12s linear infinite; }
+    @keyframes aiSpinA { 0% { transform: rotateX(68deg) rotateY(22deg) rotateZ(0deg); } 100% { transform: rotateX(68deg) rotateY(22deg) rotateZ(360deg); } }
+    @keyframes aiSpinB { 0% { transform: rotateX(-58deg) rotateY(46deg) rotateZ(360deg); } 100% { transform: rotateX(-58deg) rotateY(46deg) rotateZ(0deg); } }
+    .ai-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; width: 100%; margin-top: 4px; }
+    .ai-starter { text-align: left; cursor: pointer; background: rgba(7, 26, 18, 0.88); border: 1px solid rgba(16,185,129,0.34); border-radius: 12px; padding: 12px 14px; color: #E6F4ED; transition: transform 0.16s ease, border-color 0.16s ease; }
+    .ai-starter:hover { transform: translateY(-2px); border-color: #34D399; box-shadow: 0 12px 26px rgba(0,0,0,0.5); }
+    .ai-composer { border-top: 1px solid rgba(16,185,129,0.22); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .ai-composer-box { background: rgba(2, 8, 5, 0.94); border: 1px solid rgba(16,185,129,0.42); border-radius: 12px; padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
+    .ai-composer-box:focus-within { border-color: #34D399; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
+    .ai-composer-box textarea { width: 100%; min-height: 58px; max-height: 220px; resize: vertical; background: transparent; border: none; color: #E6F4ED; font-family: inherit; font-size: 13.5px; line-height: 1.5; outline: none; }
   </style>
 </head>
 <body>
+  <canvas id="matrix-canvas"></canvas>
   <div class="cyber-grid"></div>
   <div class="ambient-orb a"></div>
   <div class="ambient-orb b"></div>
@@ -1491,26 +1527,30 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div>
-          <div class="kicker">// JN CYBER LABS · CYBER VAULT 3D · PRIVATE SESSION</div>
-          <h1>JN AI — Command Center</h1>
+          <div class="kicker">// JN CYBER LABS · PRIVATE SESSION</div>
+          <h1>JN AI — Security &amp; AI Hub</h1>
         </div>
       </div>
-      <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
+      <div class="row" style="gap:8px;">
+        <button class="rain-toggle" id="btnMatrixRain" type="button" onclick="toggleMatrixRain()">Matrix Rain: ON</button>
+        <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
+      </div>
     </div>
 
     <div class="tabs">
-      <button class="tab active" data-tab="fleet">☁️ Cloud Fleet 3D</button>
-      <button class="tab" data-tab="downloads">⬇ Portable Vault</button>
-      <button class="tab" data-tab="webscan">🌐 Online Web Scanner</button>
-      <button class="tab" data-tab="virus">🛡️ Virus &amp; URL Scanner</button>
+      <button class="tab active" data-tab="fleet">🖥️ Scan My PC / Mac</button>
+      <button class="tab" data-tab="ai">🤖 AI Assistant</button>
+      <button class="tab" data-tab="downloads">⬇️ Download App</button>
+      <button class="tab" data-tab="webscan">🌐 Website Security Check</button>
+      <button class="tab" data-tab="virus">🛡️ Virus &amp; Link Scanner</button>
     </div>
 
     <section id="tab-fleet" class="panel active">
       <div class="hero-3d" id="hero3d">
         <div>
-          <span class="pill online">🔒 PRIVATE ISOLATED SESSION · AUTO-WIPES IN 30M</span>
-          <div class="hero-title">Autonomous Cyber Vault &amp; Remote Endpoint Control</div>
-          <div class="notes" style="margin-bottom:14px;">Only <strong>your current browser session</strong> can see machines connected below. Click Copy, paste into Terminal (Mac) or PowerShell (Windows), and press Enter — no zip, no key pasting, no open firewall ports.</div>
+          <span class="pill online">🔒 PRIVATE SESSION · AUTO-WIPES IN 30 MIN</span>
+          <div class="hero-title">Scan, Clean &amp; Fix Your Computer in 1 Click</div>
+          <div class="notes" style="margin-bottom:14px;">Only <strong>your current browser session</strong> can see computers connected below. Click Copy, paste into Terminal (Mac) or PowerShell (Windows), and press Enter — no zip, no setup, and safe 1-click fixes.</div>
           <div class="row">
             <button class="btn" type="button" onclick="copyOneLiner('mac')">🍎 Copy 1-Line Mac Scan &amp; Connect</button>
             <button class="btn" type="button" onclick="copyOneLiner('win')">🪟 Copy 1-Line Windows Scan &amp; Connect</button>
@@ -1530,27 +1570,83 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         <div class="vault-stage">
           <div class="vault-rig" id="vaultRig">
             <div class="v-card v-back">
-              <div class="kicker" style="color:#22D3EE;">// CLOUDFLARE EDGE · ZERO-TRUST</div>
-              <div style="font-weight:800; font-size:16px; margin-top:6px;">ai.jeannevesit.com</div>
-              <div class="muted" style="margin-top:4px;">HSTS · CSP · SPF · DMARC · KV TTL</div>
+              <div class="kicker" style="color:#22D3EE;">// CLOUDFLARE EDGE · PRIVATE</div>
+              <div style="font-weight:800; font-size:15px; margin-top:6px;">ai.jeannevesit.com</div>
+              <div class="muted" style="margin-top:4px;">Zero Storage · Auto-Wipes in 30m</div>
             </div>
             <div class="v-card v-front">
               <div class="row" style="justify-content:space-between;">
                 <span class="pill online" id="heroNodeState">● READY</span>
-                <span class="muted" style="font-family:ui-monospace,monospace;" id="heroNodeName">PRIVATE VAULT</span>
+                <span class="muted" style="font-family:ui-monospace,monospace;" id="heroNodeName">YOUR COMPUTER</span>
               </div>
               <div>
                 <div class="v-score" id="heroNodeScore">100 / 100</div>
-                <div class="muted">Auto .reg Backup · DISM + SFC · Allowlist Fixes</div>
+                <div class="muted">Safe Cleanup · Registry Backup · 1-Click Repairs</div>
                 <div class="v-bar"><span id="heroNodeBar"></span></div>
               </div>
             </div>
-            <div class="v-badge">⚡ 1-CLICK ALLOWLIST FIX</div>
+            <div class="v-badge">⚡ 1-CLICK SAFE FIX</div>
           </div>
         </div>
       </div>
 
       <div id="fleetList"><div class="card"><div class="notes">Loading your private session…</div></div></div>
+    </section>
+
+    <section id="tab-ai" class="panel">
+      <div class="card ai-shell">
+        <div class="row" style="justify-content:space-between; padding-bottom:10px; border-bottom:1px solid rgba(16,185,129,0.22);">
+          <div class="row" style="gap:10px;">
+            <strong style="font-size:16px;">JN AI Assistant</strong>
+            <span class="pill online">● Meta Llama 3.1 + Vision · Free &amp; Instant</span>
+          </div>
+          <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
+        </div>
+
+        <div class="ai-messages" id="portalChatBox">
+          <div class="ai-welcome" id="portalAiWelcome">
+            <div class="ai-core" aria-hidden="true">
+              <div class="ai-ring"></div>
+              <div class="ai-ring r2"></div>
+              <div class="ai-core-orb"></div>
+            </div>
+            <div style="font-size:20px; font-weight:800;">Ask JN AI anything — directly in your browser</div>
+            <div class="muted">Powered by Meta Llama 3.1 &amp; Llama 3.2 Vision on Cloudflare Edge · Zero API key needed · Paste screenshots with Cmd+V / Ctrl+V</div>
+            <div class="ai-starters">
+              <button type="button" class="ai-starter" onclick="sendPortalChat('My computer is running slow and I suspect a virus or startup bloat. What are the top 5 safe steps to check and fix it?')">
+                <div class="plat">PC &amp; MAC HELP</div>
+                <div style="font-weight:700; margin-top:3px;">Slow PC or Virus Check</div>
+                <div class="muted" style="margin-top:3px;">Step-by-step safe troubleshooting &amp; cleanup guide.</div>
+              </button>
+              <button type="button" class="ai-starter" onclick="sendPortalChat('How can I tell if an email link or PDF attachment is a phishing scam before clicking it?')">
+                <div class="plat">CYBERSECURITY</div>
+                <div style="font-weight:700; margin-top:3px;">Spot Phishing &amp; Scams</div>
+                <div class="muted" style="margin-top:3px;">Verify suspicious links, emails, and attachments safely.</div>
+              </button>
+              <button type="button" class="ai-starter" onclick="sendPortalChat('Write a clean Excel XLOOKUP formula example with error handling and explain each part.')">
+                <div class="plat">DAILY COPILOT</div>
+                <div style="font-weight:700; margin-top:3px;">Excel, Code &amp; Screenshots</div>
+                <div class="muted" style="margin-top:3px;">Paste any error screenshot or ask for formulas &amp; scripts.</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ai-composer">
+          <div id="portalAttachPreview" style="display:none;"></div>
+          <div class="ai-composer-box">
+            <textarea id="portalChatInput" rows="2" placeholder="Ask JN AI anything, paste code/errors, or press Cmd+V / Ctrl+V to paste a screenshot…"></textarea>
+            <div class="row" style="justify-content:space-between; border-top:1px solid rgba(16,185,129,0.16); padding-top:8px;">
+              <div class="row" style="gap:8px;">
+                <input type="file" id="portalChatFile" accept="image/*,.txt,.log,.csv,.json,.md" style="display:none;" />
+                <button class="btn sec sm" type="button" onclick="document.getElementById('portalChatFile').click()">📎 Attach Image / Log</button>
+                <span class="muted">Enter send · Shift+Enter newline · Paste screenshot (Cmd+V / Ctrl+V)</span>
+              </div>
+              <button class="btn sm" type="button" id="btnPortalSend" onclick="submitPortalChat()">Send ↵</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="tab-downloads" class="panel">
@@ -2353,6 +2449,195 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       });
     }
 
+    // Matrix Digital Rain Canvas
+    const matrixCanvas = document.getElementById('matrix-canvas');
+    const matrixCtx = matrixCanvas ? matrixCanvas.getContext('2d') : null;
+    const matrixGlyphs = '01アイウエオカキクケコサシスセソタチツテトJNAI0123456789';
+    const matrixFontSize = 15;
+    let matrixDrops = [];
+    let matrixRainOn = true;
+    function resizeMatrixRain() {
+      if (!matrixCanvas) return;
+      matrixCanvas.width = window.innerWidth;
+      matrixCanvas.height = window.innerHeight;
+      const cols = Math.floor(matrixCanvas.width / matrixFontSize);
+      matrixDrops = Array.from({ length: cols }, () => Math.random() * -40);
+    }
+    if (matrixCanvas && matrixCtx) {
+      window.addEventListener('resize', resizeMatrixRain);
+      resizeMatrixRain();
+      setInterval(() => {
+        if (!matrixRainOn || document.hidden) return;
+        matrixCtx.fillStyle = 'rgba(2, 7, 5, 0.09)';
+        matrixCtx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+        matrixCtx.fillStyle = '#15803D';
+        matrixCtx.font = matrixFontSize + 'px ui-monospace, monospace';
+        for (let i = 0; i < matrixDrops.length; i++) {
+          const ch = matrixGlyphs[Math.floor(Math.random() * matrixGlyphs.length)];
+          matrixCtx.fillText(ch, i * matrixFontSize, matrixDrops[i] * matrixFontSize);
+          if (matrixDrops[i] * matrixFontSize > matrixCanvas.height && Math.random() > 0.975) matrixDrops[i] = 0;
+          matrixDrops[i] += 0.65;
+        }
+      }, 55);
+    }
+    function toggleMatrixRain() {
+      matrixRainOn = !matrixRainOn;
+      document.body.classList.toggle('rain-off', !matrixRainOn);
+      const b = document.getElementById('btnMatrixRain');
+      if (b) {
+        b.textContent = matrixRainOn ? 'Matrix Rain: ON' : 'Matrix Rain: OFF';
+        b.classList.toggle('off', !matrixRainOn);
+      }
+    }
+
+    // Portal Direct AI Chat (Meta Llama 3.1 + Vision via /api/chat)
+    let portalChatHistory = [];
+    let portalPendingImg = null;
+    let portalPendingTextFile = null;
+    const portalWelcomeHTML = document.getElementById('portalChatBox')?.innerHTML || '';
+    const P_NL = String.fromCharCode(10);
+    const P_BT = String.fromCharCode(96);
+
+    function renderPortalMd(raw) {
+      let safe = esc(raw);
+      const blocks = [];
+      const fenceRe = new RegExp(P_BT + P_BT + P_BT + '[\\\\w-]*' + P_NL + '?([\\\\s\\\\S]*?)' + P_BT + P_BT + P_BT, 'g');
+      safe = safe.replace(fenceRe, (_, code) => {
+        const idx = blocks.length;
+        blocks.push('<pre><code>' + code.trim() + '</code></pre>');
+        return '@@PBLOCK_' + idx + '@@';
+      });
+      safe = safe.replace(new RegExp(P_BT + '([^' + P_BT + ']+)' + P_BT, 'g'), '<code>$1</code>');
+      safe = safe.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+      safe = safe.split(P_NL).join('<br/>');
+      blocks.forEach((h, i) => { safe = safe.replace('@@PBLOCK_' + i + '@@', h); });
+      return safe;
+    }
+
+    function clearPortalAttachment() {
+      portalPendingImg = null;
+      portalPendingTextFile = null;
+      const prev = document.getElementById('portalAttachPreview');
+      if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
+      const inp = document.getElementById('portalChatFile');
+      if (inp) inp.value = '';
+    }
+
+    function handlePortalFile(file) {
+      if (!file) return;
+      if (file.size > 6 * 1024 * 1024) { showToast('Max attachment size is 6 MB.'); return; }
+      const prev = document.getElementById('portalAttachPreview');
+      if (file.type && file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          portalPendingImg = { name: file.name || 'screenshot.png', dataUrl: String(reader.result) };
+          portalPendingTextFile = null;
+          if (prev) {
+            prev.style.display = 'block';
+            prev.innerHTML = '<span class="pill online">🖼️ ' + esc(portalPendingImg.name) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        const reader = new FileReader();
+        reader.onload = () => {
+          portalPendingTextFile = { name: file.name || 'file.txt', text: String(reader.result).slice(0, 6000) };
+          portalPendingImg = null;
+          if (prev) {
+            prev.style.display = 'block';
+            prev.innerHTML = '<span class="pill online">📄 ' + esc(portalPendingTextFile.name) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+          }
+        };
+        reader.readAsText(file);
+      }
+    }
+
+    function resetPortalChat() {
+      portalChatHistory = [];
+      clearPortalAttachment();
+      const box = document.getElementById('portalChatBox');
+      if (box) box.innerHTML = portalWelcomeHTML;
+    }
+
+    async function sendPortalChat(questionText) {
+      const q = String(questionText || '').trim();
+      if (!q && !portalPendingImg && !portalPendingTextFile) return;
+      const box = document.getElementById('portalChatBox');
+      const btn = document.getElementById('btnPortalSend');
+      const welcome = document.getElementById('portalAiWelcome');
+      if (welcome) welcome.remove();
+
+      const imgCopy = portalPendingImg;
+      const txtCopy = portalPendingTextFile;
+      clearPortalAttachment();
+
+      const userPrompt = (txtCopy ? '[Attached ' + txtCopy.name + ']' + P_NL + txtCopy.text + P_NL + P_NL : '') + (q || 'Describe this image and help me troubleshoot.');
+      const uEl = document.createElement('div');
+      uEl.className = 'ai-bubble user';
+      uEl.textContent = (imgCopy ? '[Screenshot: ' + imgCopy.name + '] ' : '') + (txtCopy ? '[File: ' + txtCopy.name + '] ' : '') + (q || 'Analyze attachment');
+      box.appendChild(uEl);
+
+      const aEl = document.createElement('div');
+      aEl.className = 'ai-bubble bot';
+      aEl.innerHTML = '<div class="ai-meta"><span>JN AI · META LLAMA</span></div>Thinking…';
+      box.appendChild(aEl);
+      box.scrollTop = box.scrollHeight;
+      if (btn) btn.disabled = true;
+
+      try {
+        const msgs = [
+          ...portalChatHistory.slice(-10),
+          { role: 'user', content: userPrompt },
+        ];
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: msgs, image_data_url: imgCopy ? imgCopy.dataUrl : '' }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'AI request failed');
+        const reply = data.answer || '';
+        aEl.innerHTML = '<div class="ai-meta"><span>' + esc(data.model || 'JN AI · Meta Llama') + '</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(reply);
+        const cpBtn = aEl.querySelector('button');
+        if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(reply).then(() => showToast('Reply copied!')); });
+        portalChatHistory.push({ role: 'user', content: userPrompt });
+        portalChatHistory.push({ role: 'assistant', content: reply });
+      } catch (e) {
+        aEl.innerHTML = '<div class="ai-meta"><span>JN AI · ERROR</span></div><span style="color:#F87171;">' + esc(e.message) + '</span>';
+      } finally {
+        if (btn) btn.disabled = false;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    function submitPortalChat() {
+      const inp = document.getElementById('portalChatInput');
+      if (!inp) return;
+      const val = inp.value;
+      inp.value = '';
+      inp.style.height = '58px';
+      sendPortalChat(val);
+    }
+
+    const portalChatInputEl = document.getElementById('portalChatInput');
+    if (portalChatInputEl) {
+      portalChatInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitPortalChat(); }
+      });
+      portalChatInputEl.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items || [];
+        for (const item of items) {
+          if (item.kind === 'file') {
+            const f = item.getAsFile();
+            if (f) { handlePortalFile(f); e.preventDefault(); break; }
+          }
+        }
+      });
+    }
+    document.getElementById('portalChatFile')?.addEventListener('change', (ev) => {
+      if (ev.target.files && ev.target.files[0]) handlePortalFile(ev.target.files[0]);
+    });
+
     refreshFleet();
     setInterval(() => {
       if (!document.hidden && document.getElementById('tab-fleet')?.classList.contains('active')) {
@@ -2723,6 +3008,71 @@ export default {
         removeSessionHost(env.RELEASES_KV, sid, host),
       ]);
       return jsonResponse({ ok: true, removed: host });
+    }
+
+    if (url.pathname === "/api/chat" && request.method === "POST") {
+      if (!env.AI) {
+        return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
+      }
+      let body: { messages?: Array<{ role?: string; content?: string }>; image_data_url?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON payload" }, 400);
+      }
+      const rawMsgs = Array.isArray(body.messages) ? body.messages : [];
+      const userMsgs = rawMsgs
+        .slice(-12)
+        .map((m) => ({
+          role: m.role === "assistant" ? "assistant" : "user",
+          content: String(m.content ?? "").slice(0, 8000),
+        }))
+        .filter((m) => m.content.trim().length > 0);
+      if (userMsgs.length === 0) {
+        return jsonResponse({ error: "Please enter a message." }, 400);
+      }
+      const cleanMsgs = [
+        {
+          role: "system",
+          content: "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and coding assistant built into ai.jeannevesit.com. Be clear, accurate, concise, and strictly defensive.",
+        },
+        ...userMsgs,
+      ];
+      const extractText = (out: unknown): string => {
+        if (!out) return "";
+        if (typeof out === "string") return out.trim();
+        const obj = out as Record<string, unknown>;
+        if (typeof obj.response === "string") return obj.response.trim();
+        if (typeof obj.result === "string") return obj.result.trim();
+        const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
+        if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
+        return "";
+      };
+      const imageDataUrl = String(body.image_data_url ?? "").trim();
+      try {
+        if (imageDataUrl.startsWith("data:image/")) {
+          try {
+            const visOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+              messages: cleanMsgs,
+              image: imageDataUrl,
+              max_tokens: 800,
+            });
+            const txt = extractText(visOut);
+            if (txt) return jsonResponse({ ok: true, model: "Meta Llama 3.2 Vision", answer: txt });
+          } catch {}
+        }
+        let out: unknown;
+        try {
+          out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", { messages: cleanMsgs, max_tokens: 900 });
+        } catch {
+          out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { messages: cleanMsgs, max_tokens: 900 });
+        }
+        const answer = extractText(out);
+        if (!answer) return jsonResponse({ error: "AI returned an empty response." }, 502);
+        return jsonResponse({ ok: true, model: "Meta Llama 3.1", answer });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "AI chat failed" }, 502);
+      }
     }
 
     if (url.pathname === "/api/webscan" && request.method === "POST") {
