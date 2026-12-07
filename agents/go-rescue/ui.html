@@ -43,6 +43,75 @@
       --green: #34D399;
     }
 
+    [data-theme="light"] {
+      --bg: #F4F7F6;
+      --sidebar: rgba(255, 255, 255, 0.96);
+      --card: rgba(255, 255, 255, 0.96);
+      --card2: #F8FAFC;
+      --border: rgba(15, 23, 42, 0.14);
+      --border-strong: rgba(5, 150, 105, 0.45);
+      --accent: #059669;
+      --accent2: #0284C7;
+      --accent-dim: rgba(5, 150, 105, 0.10);
+      --glow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --text: #0F172A;
+      --muted: #475569;
+      --red: #DC2626;
+      --orange: #EA580C;
+      --amber: #D97706;
+      --green: #059669;
+    }
+    [data-theme="light"] #matrix-canvas,
+    [data-theme="light"] .scanlines { opacity: 0 !important; }
+    [data-theme="light"] .card,
+    [data-theme="light"] .kpi,
+    [data-theme="light"] .starter-card,
+    [data-theme="light"] .theme-box,
+    [data-theme="light"] .telemetry-box,
+    [data-theme="light"] .status-banner,
+    [data-theme="light"] .console-keybar,
+    [data-theme="light"] .composer-box {
+      background: #FFFFFF !important;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06) !important;
+    }
+    [data-theme="light"] input,
+    [data-theme="light"] select,
+    [data-theme="light"] textarea {
+      background: #F8FAFC;
+      color: #0F172A;
+    }
+    [data-theme="light"] .btn-primary { color: #FFFFFF; }
+
+    .studio-toolbar {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 10px;
+    }
+    .studio-tool-btn {
+      flex-shrink: 0; padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 700;
+      border: 1px solid var(--border); background: var(--card2);
+      color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .studio-tool-btn.active {
+      border-color: var(--accent); background: var(--accent-dim); color: var(--accent);
+    }
+    .studio-subbar {
+      margin-top: 8px; padding: 9px 12px; border-radius: 10px;
+      background: var(--card2); border: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px;
+    }
+    .studio-stage-wrap {
+      position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden;
+      border: 1px solid var(--border-strong); background: #050907;
+      display: flex; justify-content: center; align-items: center; max-height: 70vh; overflow-y: auto;
+    }
+    .studio-canvas-box { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+    #studioBaseCanvas { display: block; max-width: 100%; height: auto; background: #FFFFFF; }
+    #studioOverlayCanvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+    .ai-dl-card {
+      margin-top: 10px; padding: 10px 12px; border-radius: 11px;
+      background: var(--accent-dim); border: 1px solid var(--border-strong);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
@@ -53,7 +122,7 @@
     /* Animated Matrix Rain Canvas + Ambient Volumetric Lighting + Scanlines */
     #matrix-canvas {
       position: fixed; inset: 0; width: 100vw; height: 100vh;
-      z-index: 0; pointer-events: none; opacity: 0.14;
+      z-index: 0; pointer-events: none; opacity: 0.10;
       transition: opacity 0.3s ease;
     }
     body.rain-off #matrix-canvas { opacity: 0; }
@@ -458,6 +527,7 @@
       <button class="nav-btn" data-tab="network"><span>3. Home Network</span><span class="nav-pill" id="pill-net">0</span></button>
       <button class="nav-btn" data-tab="startup"><span>4. Startup & Procs</span><span class="nav-pill" id="pill-startup">0</span></button>
       <button class="nav-btn active" data-tab="assistant"><span>5. JN AI Neural Chat</span><span class="nav-pill">AI</span></button>
+      <button class="nav-btn" data-tab="studio"><span>6. PDF &amp; Image Studio</span><span class="nav-pill">NEW</span></button>
     </nav>
 
     <div class="theme-box">
@@ -466,8 +536,9 @@
         <button class="chip-btn active" id="btn-toggle-rain" style="flex:0 0 auto; padding:2px 7px; font-size:10px;">Rain: ON</button>
       </div>
       <div class="theme-row">
-        <button class="chip-btn active" id="btn-theme-matrix">Matrix 3D</button>
-        <button class="chip-btn" id="btn-theme-cyber">Cyber Cyan</button>
+        <button class="chip-btn active" id="btn-theme-matrix">Matrix</button>
+        <button class="chip-btn" id="btn-theme-cyber">Cyber</button>
+        <button class="chip-btn" id="btn-theme-light">☀️ Light</button>
       </div>
     </div>
 
@@ -698,14 +769,117 @@
             <textarea id="chat-input" rows="2" placeholder="Ask JN AI anything, paste code/logs, or press Ctrl+V / Cmd+V to paste a screenshot..."></textarea>
             <div class="composer-actions">
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <input type="file" id="chat-file" accept="image/*,.pdf,.txt,.log,.csv,.json" class="hidden" />
-                <button class="btn-secondary" id="btn-attach" style="padding:6px 10px; font-size:12px;">📎 Attach Image / PDF</button>
-                <span class="composer-hint">Enter send · Shift+Enter newline · Drag bottom-right corner to resize</span>
+                <input type="file" id="chat-file" class="hidden" />
+                <button class="btn-secondary" id="btn-attach" style="padding:6px 10px; font-size:12px;">📎 Attach PDF / Word / Image</button>
+                <span class="composer-hint">PDF &amp; Image Editing · Live News · Offline USB AI Ready</span>
               </div>
               <div style="display:flex; gap:8px; align-items:center;">
                 <button class="btn-secondary hidden" id="btn-stop-chat" style="border-color:var(--red); color:var(--red); padding:7px 12px;">■ Stop</button>
                 <button class="btn-primary" id="btn-send-chat" style="padding:7px 16px;">Send ↵</button>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: PDF & IMAGE STUDIO -->
+    <section id="tab-studio" class="hidden">
+      <div class="card" id="pdfImageStudioCard">
+        <div class="toolbar">
+          <div>
+            <h2 style="margin:0;">PDF &amp; Image Studio — Edit, Replace Text, Sign, Redact &amp; AI Transform</h2>
+            <p style="font-size:12.5px; color:var(--muted); margin-top:3px;">100% local browser PDF-Lib &amp; Canvas engine — cover &amp; replace existing text, sign documents, redact sensitive data, rotate/delete/merge pages, or edit with AI.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="file" id="studioFileInput" accept=".pdf,application/pdf,image/*" multiple class="hidden" />
+            <input type="file" id="studioMergeInput" accept=".pdf,application/pdf,image/*" multiple class="hidden" />
+            <button class="btn-primary" type="button" onclick="document.getElementById('studioFileInput').click()">📂 Open PDF or Image(s)</button>
+            <button class="btn-secondary" type="button" onclick="openStudioBlankAi()">✨ AI Create Image</button>
+          </div>
+        </div>
+
+        <div id="studioWorkspace" style="display:none;">
+          <div class="studio-toolbar">
+            <button type="button" class="studio-tool-btn active" data-smode="text" onclick="setStudioMode('text')">✏️ Add / Replace Text</button>
+            <button type="button" class="studio-tool-btn" data-smode="draw" onclick="setStudioMode('draw')">✒️ Sign / Draw</button>
+            <button type="button" class="studio-tool-btn" data-smode="redact" onclick="setStudioMode('redact')">⬛ Privacy Redact</button>
+            <button type="button" class="studio-tool-btn" data-smode="pages" onclick="setStudioMode('pages')">📄 Pages &amp; Merge</button>
+            <button type="button" class="studio-tool-btn" data-smode="ai" onclick="setStudioMode('ai')">✨ AI Edit / Rewrite</button>
+          </div>
+
+          <div id="studioOptText" class="studio-subbar">
+            <input id="studioTextInput" type="text" placeholder="Type new text, then click anywhere on the page below to place it..." style="flex:1; min-width:220px;" />
+            <select id="studioTextSize">
+              <option value="12">12 pt</option>
+              <option value="16" selected>16 pt</option>
+              <option value="22">22 pt</option>
+              <option value="30">30 pt</option>
+            </select>
+            <select id="studioTextColor">
+              <option value="#0F172A">Black</option>
+              <option value="#1D4ED8">Blue</option>
+              <option value="#047857">Emerald</option>
+              <option value="#DC2626">Red</option>
+              <option value="#FFFFFF">White</option>
+            </select>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:12px;">
+              <input type="checkbox" id="studioTextWhiteout" checked /> Cover old text (Whiteout)
+            </label>
+          </div>
+
+          <div id="studioOptDraw" class="studio-subbar" style="display:none;">
+            <span style="color:var(--muted);">Draw signature or freehand notes directly on the document:</span>
+            <select id="studioInkColor">
+              <option value="#1E3A8A">Blue Signature</option>
+              <option value="#0F172A">Black Ink</option>
+              <option value="#DC2626">Red Markup</option>
+              <option value="#10B981">Emerald</option>
+            </select>
+            <select id="studioInkWidth">
+              <option value="2">Fine</option>
+              <option value="3.5" selected>Medium</option>
+              <option value="6">Bold</option>
+            </select>
+          </div>
+
+          <div id="studioOptRedact" class="studio-subbar" style="display:none;">
+            <span style="color:var(--muted);">Drag across CPF, passwords, account numbers, or faces to permanently hide them:</span>
+            <select id="studioRedactFill">
+              <option value="#000000">Solid Black Bar</option>
+              <option value="#FFFFFF">Clean Whiteout Box</option>
+            </select>
+          </div>
+
+          <div id="studioOptPages" class="studio-subbar" style="display:none;">
+            <button class="btn-secondary" type="button" onclick="studioRotateCurrentPage()">↻ Rotate 90°</button>
+            <button class="btn-secondary" type="button" style="color:var(--red); border-color:var(--red);" onclick="studioDeleteCurrentPage()">🗑️ Delete Current Page</button>
+            <button class="btn-secondary" type="button" onclick="document.getElementById('studioMergeInput').click()">➕ Add / Merge PDF or Photo</button>
+          </div>
+
+          <div id="studioOptAi" class="studio-subbar" style="display:none;">
+            <input id="studioAiInput" type="text" placeholder="Describe edit (e.g. 'Translate PDF to English & fix typos' or 'Change image background to dark office')..." style="flex:1; min-width:240px;" />
+            <button class="btn-primary" type="button" id="btnStudioAiRun" onclick="runStudioAiTransform()">✨ Apply AI Edit</button>
+          </div>
+
+          <div id="studioStageOuter" class="studio-stage-wrap">
+            <div class="studio-canvas-box">
+              <canvas id="studioBaseCanvas" width="600" height="800"></canvas>
+              <canvas id="studioOverlayCanvas" width="600" height="800"></canvas>
+            </div>
+          </div>
+
+          <div class="toolbar" style="margin-top:12px; margin-bottom:0;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <button class="btn-secondary" type="button" id="btnStudioPrev" onclick="studioChangePage(-1)">◀</button>
+              <span class="sev sev-low" id="studioPageIndicator">Page 1 / 1</span>
+              <button class="btn-secondary" type="button" id="btnStudioNext" onclick="studioChangePage(1)">▶</button>
+              <button class="btn-secondary" type="button" onclick="studioUndo()">↩️ Undo</button>
+              <button class="btn-secondary" type="button" onclick="studioClearPageEdits()">🧹 Clear</button>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn-primary" type="button" onclick="studioExportPdf()">⬇️ Download Edited PDF</button>
+              <button class="btn-secondary" type="button" onclick="studioExportPng()">🖼️ Download PNG</button>
             </div>
           </div>
         </div>
@@ -747,16 +921,20 @@
     }
     setInterval(drawMatrix, 55);
 
-    document.getElementById("btn-theme-matrix").addEventListener("click", () => {
-      document.documentElement.setAttribute("data-theme", "matrix");
-      document.getElementById("btn-theme-matrix").classList.add("active");
-      document.getElementById("btn-theme-cyber").classList.remove("active");
-    });
-    document.getElementById("btn-theme-cyber").addEventListener("click", () => {
-      document.documentElement.setAttribute("data-theme", "cyber");
-      document.getElementById("btn-theme-cyber").classList.add("active");
-      document.getElementById("btn-theme-matrix").classList.remove("active");
-    });
+    function setAppTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      ["matrix", "cyber", "light"].forEach((t) => {
+        document.getElementById("btn-theme-" + t)?.classList.toggle("active", t === theme);
+      });
+      try { localStorage.setItem("jn_usb_theme", theme); } catch {}
+    }
+    document.getElementById("btn-theme-matrix").addEventListener("click", () => setAppTheme("matrix"));
+    document.getElementById("btn-theme-cyber").addEventListener("click", () => setAppTheme("cyber"));
+    document.getElementById("btn-theme-light")?.addEventListener("click", () => setAppTheme("light"));
+    try {
+      const savedT = localStorage.getItem("jn_usb_theme");
+      if (savedT === "light" || savedT === "cyber" || savedT === "matrix") setAppTheme(savedT);
+    } catch {}
     document.getElementById("btn-toggle-rain").addEventListener("click", (e) => {
       rainEnabled = !rainEnabled;
       document.body.classList.toggle("rain-off", !rainEnabled);
@@ -798,8 +976,9 @@
     function switchTab(tab) {
       if (tab !== "assistant" && typeof setChatFocus === "function") setChatFocus(false);
       document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-      ["triage", "remediate", "network", "startup", "assistant"].forEach((t) => {
-        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+      ["triage", "remediate", "network", "startup", "assistant", "studio"].forEach((t) => {
+        const el = document.getElementById("tab-" + t);
+        if (el) el.classList.toggle("hidden", t !== tab);
       });
     }
     document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
@@ -1141,22 +1320,337 @@
       bindStarterCards();
     });
 
-    function attachFile(file) {
+    let usbLastPdf = null;
+    let usbLastImg = null;
+
+    async function getPdfLibMod() {
+      if (!window._jnPdfLib) {
+        window._jnPdfLib = await import("https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm");
+      }
+      return window._jnPdfLib;
+    }
+
+    async function getPdfJsMod() {
+      if (!window._jnPdfJs) {
+        const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs");
+        try {
+          pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs";
+        } catch {}
+        window._jnPdfJs = pdfjs;
+      }
+      return window._jnPdfJs;
+    }
+
+    function sanitizeForPdfLib(raw) {
+      const s = String(raw ?? "");
+      let out = "";
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c === 13) continue;
+        if (c === 10) { out += "\n"; continue; }
+        if (c === 9 || c === 160) { out += " "; continue; }
+        if (c === 8220 || c === 8221) { out += '"'; continue; }
+        if (c === 8216 || c === 8217) { out += "'"; continue; }
+        if (c === 8211 || c === 8212) { out += "-"; continue; }
+        if (c === 8226) { out += "*"; continue; }
+        if (c === 8230) { out += "..."; continue; }
+        if (c === 8594) { out += "->"; continue; }
+        if ((c >= 32 && c <= 126) || (c >= 161 && c <= 255)) out += s.charAt(i);
+      }
+      return out;
+    }
+
+    function hexToRgb01(hex) {
+      const h = String(hex || "#0F172A").replace("#", "");
+      if (h.length !== 6) return { r: 0.06, g: 0.09, b: 0.16 };
+      return {
+        r: parseInt(h.slice(0, 2), 16) / 255,
+        g: parseInt(h.slice(2, 4), 16) / 255,
+        b: parseInt(h.slice(4, 6), 16) / 255,
+      };
+    }
+
+    function dataUrlToUint8(dataUrl) {
+      const comma = String(dataUrl || "").indexOf(",");
+      if (comma < 0) return new Uint8Array(0);
+      const bin = atob(dataUrl.slice(comma + 1));
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+
+    function uint8ToB64(bytes) {
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      return btoa(bin);
+    }
+
+    function downloadBytes(bytes, filename, mimeType) {
+      const blob = new Blob([bytes], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 20000);
+    }
+
+    async function buildCleanPdfFromMarkdown(markdownText, docTitle) {
+      const { PDFDocument, StandardFonts, rgb } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.create();
+      const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pageW = 595.28;
+      const pageH = 841.89;
+      const marginX = 50;
+      const contentW = pageW - marginX * 2;
+      let page = pdfDoc.addPage([pageW, pageH]);
+      let y = pageH - 54;
+
+      const drawHeaderBar = (pg) => {
+        pg.drawRectangle({ x: marginX, y: pageH - 36, width: contentW, height: 2, color: rgb(0.06, 0.72, 0.5) });
+        const hdr = sanitizeForPdfLib(docTitle || "JN AI — Edited Document").slice(0, 75);
+        pg.drawText(hdr, { x: marginX, y: pageH - 30, size: 8.5, font: fontBold, color: rgb(0.35, 0.45, 0.42) });
+      };
+      drawHeaderBar(page);
+
+      const ensureSpace = (needed) => {
+        if (y - needed < 54) {
+          page = pdfDoc.addPage([pageW, pageH]);
+          drawHeaderBar(page);
+          y = pageH - 56;
+        }
+      };
+
+      const rawLines = sanitizeForPdfLib(markdownText).split("\n");
+      for (let li = 0; li < rawLines.length; li++) {
+        let line = rawLines[li].trim();
+        if (!line) { y -= 7; continue; }
+        if (line.startsWith("```")) continue;
+        let font = fontReg;
+        let size = 10.8;
+        let lineGap = 15;
+        let indent = 0;
+        let color = rgb(0.1, 0.14, 0.16);
+
+        if (line.startsWith("### ")) {
+          line = line.slice(4).trim(); font = fontBold; size = 12.5; lineGap = 17; y -= 4; color = rgb(0.05, 0.25, 0.18);
+        } else if (line.startsWith("## ")) {
+          line = line.slice(3).trim(); font = fontBold; size = 14; lineGap = 19; y -= 6; color = rgb(0.04, 0.32, 0.22);
+        } else if (line.startsWith("# ")) {
+          line = line.slice(2).trim(); font = fontBold; size = 17; lineGap = 23; y -= 6; color = rgb(0.03, 0.24, 0.16);
+        } else if (line.startsWith("- ") || line.startsWith("* ")) {
+          line = "*  " + line.slice(2).trim(); indent = 10;
+        }
+        line = line.split("**").join("");
+        if (!line) continue;
+
+        const words = line.split(" ").filter(Boolean);
+        let cur = "";
+        const maxW = contentW - indent;
+        for (let wi = 0; wi < words.length; wi++) {
+          const w = words[wi];
+          const test = cur ? (cur + " " + w) : w;
+          if (font.widthOfTextAtSize(test, size) <= maxW) {
+            cur = test;
+          } else {
+            if (cur) {
+              ensureSpace(lineGap);
+              page.drawText(cur, { x: marginX + indent, y, size, font, color });
+              y -= lineGap;
+            }
+            cur = w;
+          }
+        }
+        if (cur) {
+          ensureSpace(lineGap);
+          page.drawText(cur, { x: marginX + indent, y, size, font, color });
+          y -= lineGap;
+        }
+      }
+      const pages = pdfDoc.getPages();
+      for (let pi = 0; pi < pages.length; pi++) {
+        pages[pi].drawText("Page " + (pi + 1) + " of " + pages.length, {
+          x: pageW - marginX - 58, y: 26, size: 8.5, font: fontReg, color: rgb(0.48, 0.54, 0.56),
+        });
+      }
+      return await pdfDoc.save();
+    }
+
+    async function imageDataUrlToPdfBytes(dataUrl) {
+      const { PDFDocument } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.create();
+      const bytes = dataUrlToUint8(dataUrl);
+      const emb = String(dataUrl).startsWith("data:image/png") ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+      const pg = pdfDoc.addPage([emb.width, emb.height]);
+      pg.drawImage(emb, { x: 0, y: 0, width: emb.width, height: emb.height });
+      return await pdfDoc.save();
+    }
+
+    async function extractPdfBytesInBrowser(uint8Copy) {
+      const pdfjs = await getPdfJsMod();
+      const doc = await pdfjs.getDocument({ data: uint8Copy }).promise;
+      const totalPages = doc.numPages || 1;
+      const maxPages = Math.min(totalPages, 15);
+      let combined = "";
+      for (let p = 1; p <= maxPages; p++) {
+        const page = await doc.getPage(p);
+        const content = await page.getTextContent();
+        const pageTxt = (content.items || []).map((it) => it.str || "").join(" ").trim();
+        if (pageTxt) combined += "[Page " + p + "]\n" + pageTxt + "\n\n";
+        if (combined.length >= 14000) break;
+      }
+      if (combined.trim().length >= 25) {
+        return { kind: "text", text: combined.slice(0, 14000), pages: totalPages };
+      }
+      const p1 = await doc.getPage(1);
+      const vp = p1.getViewport({ scale: 1.5 });
+      const c = document.createElement("canvas");
+      c.width = Math.min(vp.width, 1400);
+      c.height = Math.min(vp.height, 1800);
+      const cctx = c.getContext("2d");
+      if (cctx) {
+        await p1.render({ canvasContext: cctx, viewport: vp }).promise;
+        return { kind: "image", dataUrl: c.toDataURL("image/jpeg", 0.84), pages: totalPages };
+      }
+      return { kind: "text", text: "[Scanned or empty PDF]", pages: totalPages };
+    }
+
+    async function extractDocxInBrowser(file) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const view = new DataView(buf.buffer);
+      let pos = 0;
+      const td = new TextDecoder("utf-8");
+      while (pos + 30 < buf.length) {
+        if (view.getUint32(pos, true) !== 0x04034b50) break;
+        const method = view.getUint16(pos + 8, true);
+        const compSize = view.getUint32(pos + 18, true);
+        const nameLen = view.getUint16(pos + 26, true);
+        const extraLen = view.getUint16(pos + 28, true);
+        const name = td.decode(buf.subarray(pos + 30, pos + 30 + nameLen));
+        const dataStart = pos + 30 + nameLen + extraLen;
+        if (name === "word/document.xml" && compSize > 0 && dataStart + compSize <= buf.length) {
+          const rawSlice = buf.subarray(dataStart, dataStart + compSize);
+          let xmlStr = "";
+          if (method === 0) xmlStr = td.decode(rawSlice);
+          else if (method === 8 && typeof DecompressionStream === "function") {
+            const ds = new DecompressionStream("deflate-raw");
+            const ab = await new Response(new Blob([rawSlice]).stream().pipeThrough(ds)).arrayBuffer();
+            xmlStr = td.decode(ab);
+          }
+          if (xmlStr) {
+            return xmlStr.replace(/<w:p[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/  +/g, " ").trim().slice(0, 14000);
+          }
+        }
+        if (compSize === 0) break;
+        pos = dataStart + compSize;
+      }
+      return "";
+    }
+
+    function compressImgToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onerror = () => reject(new Error("Could not read image"));
+        rd.onload = () => {
+          const rawUrl = String(rd.result || "");
+          const im = new Image();
+          im.onerror = () => resolve(rawUrl);
+          im.onload = () => {
+            const maxD = 1280;
+            let w = im.naturalWidth || im.width;
+            let h = im.naturalHeight || im.height;
+            if (w > maxD || h > maxD) {
+              if (w >= h) { h = Math.round(h * (maxD / w)); w = maxD; }
+              else { w = Math.round(w * (maxD / h)); h = maxD; }
+            }
+            const c = document.createElement("canvas");
+            c.width = w; c.height = h;
+            const cctx = c.getContext("2d");
+            if (!cctx) { resolve(rawUrl); return; }
+            cctx.drawImage(im, 0, 0, w, h);
+            resolve(c.toDataURL("image/jpeg", 0.85));
+          };
+          im.src = rawUrl;
+        };
+        rd.readAsDataURL(file);
+      });
+    }
+
+    async function attachFile(file) {
       if (!file) return;
-      if (file.size > 8 * 1024 * 1024) return alert("Please attach files under 8 MB.");
-      const reader = new FileReader();
-      reader.onload = () => {
-        const b64 = String(reader.result).split(",")[1] || "";
-        const safeName = file.name || `pasted-${Date.now()}.png`;
-        pendingAttachment = { file_name: safeName, mime_type: file.type || "application/octet-stream", data_base64: b64 };
-        const prev = document.getElementById("attach-preview");
-        prev.classList.remove("hidden");
-        prev.innerHTML = `<span class="attach-chip">📎 ${esc(safeName)} (${Math.max(1, Math.round(file.size/1024))} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
-        document.getElementById("rm-att").addEventListener("click", () => {
+      if (file.size > 15 * 1024 * 1024) return alert("Please attach files under 15 MB.");
+      const prev = document.getElementById("attach-preview");
+      const safeName = file.name || `pasted-${Date.now()}.png`;
+      const low = safeName.toLowerCase();
+      const isImg = (file.type && file.type.startsWith("image/")) || /\.(png|jpg|jpeg|webp|gif)$/i.test(low);
+      const isPdf = file.type === "application/pdf" || low.endsWith(".pdf");
+      const isDocx = low.endsWith(".docx");
+
+      prev.classList.remove("hidden");
+      prev.innerHTML = `<span class="attach-chip">⏳ Reading ${esc(safeName)}...</span>`;
+
+      try {
+        if (isImg) {
+          const dUrl = await compressImgToDataUrl(file);
+          const b64 = dUrl.split(",")[1] || "";
+          usbLastImg = { name: safeName, dataUrl: dUrl };
+          pendingAttachment = { file_name: safeName, mime_type: "image/jpeg", data_base64: b64, data_url: dUrl, is_img: true };
+          prev.innerHTML = `<span class="attach-chip">🖼️ ${esc(safeName)} <button type="button" class="copy-ans-btn" id="open-att-studio">✏️ Visual Studio</button> <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+          document.getElementById("open-att-studio")?.addEventListener("click", () => {
+            pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
+            loadImageDataUrlIntoStudio(dUrl, safeName);
+          });
+        } else if (isPdf) {
+          const rawBytes = new Uint8Array(await file.arrayBuffer());
+          let extracted = { kind: "text", text: "", pages: 1 };
+          try {
+            extracted = await extractPdfBytesInBrowser(rawBytes.slice());
+          } catch {}
+          usbLastPdf = { name: safeName, bytes: rawBytes, pages: extracted.pages || 1 };
+          if (extracted.kind === "image" && extracted.dataUrl) {
+            const b64 = extracted.dataUrl.split(",")[1] || "";
+            pendingAttachment = { file_name: safeName, mime_type: "image/jpeg", data_base64: b64, is_pdf: true, is_scanned_pdf: true, pdf_bytes: rawBytes };
+          } else {
+            const txtBytes = new TextEncoder().encode(extracted.text || "[PDF attached]");
+            pendingAttachment = { file_name: safeName + ".txt", raw_name: safeName, mime_type: "text/plain", data_base64: uint8ToB64(txtBytes), is_pdf: true, pdf_bytes: rawBytes };
+          }
+          prev.innerHTML = `<span class="attach-chip">📕 ${esc(safeName)} (${extracted.pages || 1}p PDF) <button type="button" class="copy-ans-btn" id="open-att-studio">✏️ Edit / Sign PDF</button> <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+          document.getElementById("open-att-studio")?.addEventListener("click", () => {
+            pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
+            loadPdfBytesIntoStudio(rawBytes, safeName);
+          });
+        } else if (isDocx) {
+          const docTxt = await extractDocxInBrowser(file);
+          const txtBytes = new TextEncoder().encode(docTxt || "[Word document]");
+          pendingAttachment = { file_name: safeName + ".txt", raw_name: safeName, mime_type: "text/plain", data_base64: uint8ToB64(txtBytes) };
+          prev.innerHTML = `<span class="attach-chip">📘 ${esc(safeName)} (${docTxt.length} chars) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+        } else {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const b64 = String(reader.result).split(",")[1] || "";
+            pendingAttachment = { file_name: safeName, mime_type: file.type || "text/plain", data_base64: b64 };
+            prev.innerHTML = `<span class="attach-chip">📎 ${esc(safeName)} (${Math.max(1, Math.round(file.size/1024))} KB) <button id="rm-att" style="background:none;border:none;color:var(--red);cursor:pointer;font-weight:700;">✕</button></span>`;
+            document.getElementById("rm-att")?.addEventListener("click", () => {
+              pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
+            });
+          };
+          reader.readAsDataURL(file);
+          return;
+        }
+        document.getElementById("rm-att")?.addEventListener("click", () => {
           pendingAttachment = null; prev.classList.add("hidden"); prev.innerHTML = "";
         });
-      };
-      reader.readAsDataURL(file);
+      } catch (err) {
+        pendingAttachment = null;
+        prev.classList.add("hidden");
+        alert("Could not read file: " + (err?.message || "unsupported format"));
+      }
     }
 
     document.getElementById("btn-attach").addEventListener("click", () => document.getElementById("chat-file").click());
@@ -1211,6 +1705,92 @@
       }
     });
 
+    function detectChatImageActionUsb(q, att) {
+      const lq = String(q || "").toLowerCase();
+      if (!lq) return null;
+      const analysisWords = ["golpe", "scam", "phishing", "fraude", "seguro", "safe", "erro", "error", "o que ", "what is", "explain", "explique", "analise", "analyze", "transcreva", "leia", "extraia"];
+      if (analysisWords.some((w) => lq.includes(w))) return null;
+      const genPhrases = ["crie uma imagem", "criar uma imagem", "gere uma imagem", "gerar uma imagem", "faca uma imagem", "faça uma imagem", "desenhe ", "criar imagem", "gerar imagem", "generate an image", "create an image", "draw an image", "make an image"];
+      if (!att && genPhrases.some((p) => lq.includes(p))) return { mode: "generate", dataUrl: "" };
+      if (att && att.is_img && !att.is_scanned_pdf) {
+        const editWords = ["edite", "editar", "edita", "altere", "alterar", "mude", "mudar", "troque", "trocar", "adicione", "coloque", "remova", "remover", "fundo", "background", "transform", "melhore", "edit", "modify", "change", "replace", "remove ", "add ", "make it", "turn this"];
+        if (editWords.some((w) => lq.includes(w))) return { mode: "edit", dataUrl: att.data_url };
+      }
+      return null;
+    }
+
+    function detectLosslessPdfPageOpUsb(q, pdfObj) {
+      if (!pdfObj || !pdfObj.bytes) return null;
+      const lq = String(q || "").toLowerCase();
+      const m = lq.match(/(?:pagina|página|page)\s+([0-9]{1,3})/);
+      if ((lq.includes("remov") || lq.includes("exclu") || lq.includes("delet") || lq.includes("apag")) && m) {
+        return { op: "delete_page", pageNum: parseInt(m[1], 10) };
+      }
+      if ((lq.includes("gir") || lq.includes("rotat")) && (lq.includes("pdf") || lq.includes("pagina") || lq.includes("página") || lq.includes("page") || lq.includes("90") || lq.includes("180"))) {
+        return { op: "rotate", pageNum: m ? parseInt(m[1], 10) : 0, deg: lq.includes("180") ? 180 : 90 };
+      }
+      return null;
+    }
+
+    function detectPdfContentIntentUsb(q, att) {
+      const lq = String(q || "").toLowerCase();
+      if (att && att.is_pdf) {
+        const sigs = ["edit", "edite", "editar", "alter", "mude", "troque", "substitu", "reescrev", "rewrit", "traduz", "translat", "corrij", "corrig", "fix", "preench", "atualiz", "updat", "remov", "adicion", "novo pdf", "new pdf", "gere", "gerar", "export", "baixar"];
+        if (sigs.some((w) => lq.includes(w))) return true;
+      }
+      if (lq.includes("pdf") && ["crie", "criar", "gere", "gerar", "edite", "editar", "faca", "faça", "export", "create", "generate", "edit", "novo pdf"].some((w) => lq.includes(w))) {
+        return true;
+      }
+      return false;
+    }
+
+    function attachUsbPdfControls(bubbleEl, replyText, baseName, autoShowCard) {
+      const cleanBase = String(baseName || "jn-ai-document").replace(/\.(pdf|docx|txt)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-") || "jn-ai-document";
+      const outName = cleanBase.endsWith("-edited") ? (cleanBase + ".pdf") : (cleanBase + "-edited.pdf");
+      const metaBar = bubbleEl.querySelector(".bubble-meta");
+      if (metaBar) {
+        const pdfBtn = document.createElement("button");
+        pdfBtn.className = "copy-ans-btn";
+        pdfBtn.type = "button";
+        pdfBtn.textContent = "📕 PDF";
+        pdfBtn.style.marginRight = "4px";
+        pdfBtn.addEventListener("click", async () => {
+          try {
+            const bytes = await buildCleanPdfFromMarkdown(replyText, cleanBase);
+            downloadBytes(bytes, outName, "application/pdf");
+          } catch (e) {
+            alert("PDF export requires internet once to cache PDF-Lib: " + e.message);
+          }
+        });
+        const wrap = document.createElement("span");
+        const cp = metaBar.querySelector(".copy-ans-btn");
+        if (cp) {
+          metaBar.insertBefore(wrap, cp);
+          wrap.appendChild(pdfBtn);
+          wrap.appendChild(cp);
+        }
+      }
+      if (autoShowCard) {
+        const card = document.createElement("div");
+        card.className = "ai-dl-card";
+        card.innerHTML =
+          `<div style="font-size:12.5px;"><strong style="color:var(--accent);">📕 Edited PDF Ready:</strong> <span style="color:var(--muted);">${esc(outName)}</span></div>` +
+          `<div style="display:flex; gap:6px; flex-wrap:wrap;">` +
+            `<button type="button" class="btn-primary" style="padding:6px 12px; font-size:12px;" data-act="dl">⬇️ Download PDF</button>` +
+            `<button type="button" class="btn-secondary" style="padding:6px 11px; font-size:12px;" data-act="st">✏️ Open in Studio</button>` +
+          `</div>`;
+        bubbleEl.appendChild(card);
+        card.querySelector('[data-act="dl"]')?.addEventListener("click", async () => {
+          const bytes = await buildCleanPdfFromMarkdown(replyText, cleanBase);
+          downloadBytes(bytes, outName, "application/pdf");
+        });
+        card.querySelector('[data-act="st"]')?.addEventListener("click", async () => {
+          const bytes = usbLastPdf ? usbLastPdf.bytes : await buildCleanPdfFromMarkdown(replyText, cleanBase);
+          await loadPdfBytesIntoStudio(bytes, outName);
+        });
+      }
+    }
+
     async function sendChat(question) {
       if (!question.trim() && !pendingAttachment) return;
       if (activeChatController) activeChatController.abort();
@@ -1230,9 +1810,14 @@
       document.getElementById("attach-preview").innerHTML = "";
       document.getElementById("chat-file").value = "";
 
+      const activePdf = (attCopy && attCopy.pdf_bytes)
+        ? { name: attCopy.raw_name || attCopy.file_name, bytes: attCopy.pdf_bytes }
+        : usbLastPdf;
+      const wantsPdfCard = detectPdfContentIntentUsb(question, attCopy);
+
       const u = document.createElement("div");
       u.className = "bubble user";
-      u.textContent = (attCopy ? `[Attached: ${attCopy.file_name}]\n` : "") + (question || "Analyze this file.");
+      u.textContent = (attCopy ? `[Attached: ${attCopy.raw_name || attCopy.file_name}]\n` : "") + (question || "Analyze this file.");
       box.appendChild(u);
 
       const a = document.createElement("div");
@@ -1242,17 +1827,92 @@
       box.scrollTop = box.scrollHeight;
 
       try {
+        const pageOp = detectLosslessPdfPageOpUsb(question, activePdf);
+        if (pageOp) {
+          const { PDFDocument, degrees } = await getPdfLibMod();
+          const pdfDoc = await PDFDocument.load(activePdf.bytes);
+          const total = pdfDoc.getPageCount();
+          let msg = "";
+          if (pageOp.op === "delete_page") {
+            if (total <= 1) throw new Error("This PDF only has 1 page.");
+            if (pageOp.pageNum < 1 || pageOp.pageNum > total) throw new Error(`Page ${pageOp.pageNum} is out of range (1-${total}).`);
+            pdfDoc.removePage(pageOp.pageNum - 1);
+            msg = `Removed Page ${pageOp.pageNum} from **${activePdf.name}** (${total - 1} pages remaining, original layout preserved).`;
+          } else {
+            const pages = pdfDoc.getPages();
+            if (pageOp.pageNum >= 1 && pageOp.pageNum <= total) {
+              const pg = pages[pageOp.pageNum - 1];
+              pg.setRotation(degrees(((pg.getRotation().angle || 0) + pageOp.deg) % 360));
+              msg = `Rotated Page ${pageOp.pageNum} by ${pageOp.deg}° in **${activePdf.name}**.`;
+            } else {
+              pages.forEach((pg) => pg.setRotation(degrees(((pg.getRotation().angle || 0) + pageOp.deg) % 360)));
+              msg = `Rotated all ${total} page(s) by ${pageOp.deg}° in **${activePdf.name}**.`;
+            }
+          }
+          const newBytes = await pdfDoc.save();
+          const outName = activePdf.name.replace(/\.pdf$/i, "") + "-edited.pdf";
+          usbLastPdf = { name: outName, bytes: newBytes, pages: pdfDoc.getPageCount() };
+          a.innerHTML =
+            `<div class="bubble-meta"><span>JN AI · LOCAL PDF-LIB ENGINE</span></div>${renderMarkdown(msg)}` +
+            `<div class="ai-dl-card">` +
+              `<div><strong style="color:var(--accent);">📕 ${esc(outName)}</strong></div>` +
+              `<div style="display:flex; gap:6px;">` +
+                `<button type="button" class="btn-primary" style="padding:6px 12px; font-size:12px;" data-act="dl">⬇️ Download PDF</button>` +
+                `<button type="button" class="btn-secondary" style="padding:6px 11px; font-size:12px;" data-act="st">✏️ Open in Studio</button>` +
+              `</div>` +
+            `</div>`;
+          a.querySelector('[data-act="dl"]')?.addEventListener("click", () => downloadBytes(newBytes, outName, "application/pdf"));
+          a.querySelector('[data-act="st"]')?.addEventListener("click", () => loadPdfBytesIntoStudio(newBytes, outName));
+          return;
+        }
+
+        const imgAction = detectChatImageActionUsb(question, attCopy);
+        if (imgAction) {
+          a.innerHTML = `<div class="bubble-meta">JN AI // FLUX IMAGE STUDIO</div><span class="pulse-dot"></span> ${imgAction.mode === "edit" ? "Editing image with FLUX.2 Klein AI..." : "Generating image with FLUX AI..."}`;
+          const imgRes = await fetch("/api/image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: activeChatController.signal,
+            body: JSON.stringify({ prompt: question, image_data_url: imgAction.dataUrl || "" }),
+          });
+          const imgData = await imgRes.json();
+          if (!imgData.ok) throw new Error(imgData.error || "Image generation failed");
+          const outUrl = imgData.image_data_url;
+          usbLastImg = { name: "jn-ai-edited.jpg", dataUrl: outUrl };
+          a.innerHTML =
+            `<div class="bubble-meta"><span>🎨 ${esc(imgData.model || "FLUX AI")}</span></div>` +
+            `<div style="margin:6px 0;"><img src="${esc(outUrl)}" alt="AI Edited" style="max-width:100%; max-height:380px; border-radius:12px; border:1px solid var(--border-strong); display:block;" /></div>` +
+            `<div class="ai-dl-card">` +
+              `<div style="font-size:12px; color:var(--muted);">Ready to download, save as PDF, or annotate</div>` +
+              `<div style="display:flex; gap:6px; flex-wrap:wrap;">` +
+                `<button type="button" class="btn-primary" style="padding:6px 12px; font-size:12px;" data-act="img">⬇️ Download Image</button>` +
+                `<button type="button" class="btn-secondary" style="padding:6px 11px; font-size:12px;" data-act="pdf">📕 As PDF</button>` +
+                `<button type="button" class="btn-secondary" style="padding:6px 11px; font-size:12px;" data-act="st">✏️ Open in Studio</button>` +
+              `</div>` +
+            `</div>`;
+          a.querySelector('[data-act="img"]')?.addEventListener("click", () => downloadBytes(dataUrlToUint8(outUrl), "jn-ai-edited.jpg", "image/jpeg"));
+          a.querySelector('[data-act="pdf"]')?.addEventListener("click", async () => {
+            const pdfB = await imageDataUrlToPdfBytes(outUrl);
+            downloadBytes(pdfB, "jn-ai-image.pdf", "application/pdf");
+          });
+          a.querySelector('[data-act="st"]')?.addEventListener("click", () => loadImageDataUrlIntoStudio(outUrl, "jn-ai-edited.jpg"));
+          return;
+        }
+
+        const effectiveQuestion = (question || "Please interpret this attached file and highlight any issues or action steps.") +
+          (wantsPdfCard ? "\n\n[DOCUMENT EDITOR MODE: Produce the complete revised document text cleanly structured with # Headings and paragraphs so JN AI immediately builds the downloadable .pdf file below your reply. Do NOT give instructions on external PDF software.]" : "");
+
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: activeChatController.signal,
           body: JSON.stringify({
-            question: question || "Please interpret this attached file and highlight any issues or action steps.",
+            question: effectiveQuestion,
             history: chatHistory,
-            web_search: document.getElementById("chk-web-search").checked,
+            web_search: document.getElementById("chk-web-search").checked && !wantsPdfCard,
             mode: document.getElementById("ai-mode").value,
             api_key: document.getElementById("api-key").value.trim(),
-            attachment: attCopy,
+            attachment: attCopy ? { file_name: attCopy.file_name, mime_type: attCopy.mime_type, data_base64: attCopy.data_base64 } : null,
           }),
         });
         const data = await res.json();
@@ -1268,6 +1928,7 @@
             } catch {}
           });
         }
+        attachUsbPdfControls(a, replyText, (attCopy && (attCopy.raw_name || attCopy.file_name)) || (activePdf && activePdf.name) || "jn-ai-document", wantsPdfCard);
         if (data.answer) {
           chatHistory.push({ role: "user", content: question || "Analyze attachment" });
           chatHistory.push({ role: "assistant", content: data.answer });
@@ -1450,6 +2111,493 @@
         card.style.transform = "perspective(800px) rotateX(0deg) rotateY(0deg)";
       });
     });
+
+    // ===== Tab 6: Visual PDF & Image Studio Engine =====
+    const studioState = {
+      kind: "none",
+      fileName: "edited-document.pdf",
+      pdfBytes: null,
+      pdfJsDoc: null,
+      imageUrl: "",
+      pageIndex: 0,
+      pageCount: 1,
+      mode: "text",
+      annotations: {},
+      undoStack: [],
+      drawing: null,
+    };
+
+    function getPageAnns(idx) {
+      if (!studioState.annotations[idx]) studioState.annotations[idx] = [];
+      return studioState.annotations[idx];
+    }
+
+    function pushStudioSnapshot() {
+      studioState.undoStack.push({
+        kind: studioState.kind,
+        fileName: studioState.fileName,
+        pdfBytes: studioState.pdfBytes ? studioState.pdfBytes.slice() : null,
+        imageUrl: studioState.imageUrl,
+        pageIndex: studioState.pageIndex,
+        pageCount: studioState.pageCount,
+        annotations: JSON.parse(JSON.stringify(studioState.annotations)),
+      });
+      if (studioState.undoStack.length > 8) studioState.undoStack.shift();
+    }
+
+    function setStudioMode(mode) {
+      studioState.mode = mode;
+      document.querySelectorAll(".studio-tool-btn").forEach((b) => b.classList.toggle("active", b.dataset.smode === mode));
+      const map = { text: "studioOptText", draw: "studioOptDraw", redact: "studioOptRedact", pages: "studioOptPages", ai: "studioOptAi" };
+      Object.keys(map).forEach((k) => {
+        const el = document.getElementById(map[k]);
+        if (el) el.style.display = k === mode ? "flex" : "none";
+      });
+      const ov = document.getElementById("studioOverlayCanvas");
+      if (ov) ov.style.touchAction = (mode === "draw" || mode === "redact") ? "none" : "manipulation";
+    }
+
+    async function loadPdfBytesIntoStudio(uint8Bytes, fname) {
+      switchTab("studio");
+      document.getElementById("studioWorkspace").style.display = "block";
+      const pdfjs = await getPdfJsMod();
+      const doc = await pdfjs.getDocument({ data: uint8Bytes.slice() }).promise;
+      studioState.kind = "pdf";
+      studioState.fileName = (fname || "document.pdf").replace(/\.(png|jpg|jpeg|webp)$/i, "") + (String(fname || "").toLowerCase().endsWith(".pdf") ? "" : ".pdf");
+      studioState.pdfBytes = uint8Bytes.slice();
+      studioState.pdfJsDoc = doc;
+      studioState.imageUrl = "";
+      studioState.pageIndex = 0;
+      studioState.pageCount = doc.numPages || 1;
+      studioState.annotations = {};
+      await renderStudioCurrentPage();
+    }
+
+    async function loadImageDataUrlIntoStudio(dataUrl, fname) {
+      switchTab("studio");
+      document.getElementById("studioWorkspace").style.display = "block";
+      studioState.kind = "image";
+      studioState.fileName = fname || "image.jpg";
+      studioState.pdfBytes = null;
+      studioState.pdfJsDoc = null;
+      studioState.imageUrl = dataUrl;
+      studioState.pageIndex = 0;
+      studioState.pageCount = 1;
+      studioState.annotations = {};
+      await renderStudioCurrentPage();
+    }
+
+    function openStudioBlankAi() {
+      switchTab("studio");
+      document.getElementById("studioWorkspace").style.display = "block";
+      if (studioState.kind === "none") document.getElementById("studioStageOuter").style.display = "none";
+      setStudioMode("ai");
+      const inp = document.getElementById("studioAiInput");
+      if (inp) { inp.placeholder = "Describe the image you want FLUX AI to create..."; inp.focus(); }
+    }
+
+    async function renderStudioCurrentPage() {
+      document.getElementById("studioStageOuter").style.display = "flex";
+      const base = document.getElementById("studioBaseCanvas");
+      const ov = document.getElementById("studioOverlayCanvas");
+      const bCtx = base.getContext("2d");
+      document.getElementById("studioPageIndicator").textContent = `Page ${studioState.pageIndex + 1} / ${studioState.pageCount}`;
+      document.getElementById("btnStudioPrev").disabled = studioState.pageIndex <= 0;
+      document.getElementById("btnStudioNext").disabled = studioState.pageIndex >= studioState.pageCount - 1;
+
+      if (studioState.kind === "pdf" && studioState.pdfJsDoc) {
+        const pg = await studioState.pdfJsDoc.getPage(studioState.pageIndex + 1);
+        const vp1 = pg.getViewport({ scale: 1 });
+        const scale = Math.min(1100, Math.max(660, vp1.width * 1.5)) / vp1.width;
+        const vp = pg.getViewport({ scale });
+        base.width = Math.round(vp.width);
+        base.height = Math.round(vp.height);
+        ov.width = base.width;
+        ov.height = base.height;
+        bCtx.fillStyle = "#FFFFFF";
+        bCtx.fillRect(0, 0, base.width, base.height);
+        await pg.render({ canvasContext: bCtx, viewport: vp }).promise;
+      } else if (studioState.kind === "image" && studioState.imageUrl) {
+        await new Promise((resolve) => {
+          const im = new Image();
+          im.onload = () => {
+            base.width = im.naturalWidth || im.width || 800;
+            base.height = im.naturalHeight || im.height || 600;
+            ov.width = base.width; ov.height = base.height;
+            bCtx.clearRect(0, 0, base.width, base.height);
+            bCtx.drawImage(im, 0, 0, base.width, base.height);
+            resolve();
+          };
+          im.onerror = () => resolve();
+          im.src = studioState.imageUrl;
+        });
+      }
+      redrawStudioOverlay();
+    }
+
+    function drawAnnotationsOnCtx(cctx, w, h, list, activeItem) {
+      const all = activeItem ? list.concat([activeItem]) : list;
+      for (const a of all) {
+        if (!a) continue;
+        if (a.kind === "redact") {
+          cctx.fillStyle = a.fill || "#000000";
+          cctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
+        } else if (a.kind === "stroke" && a.pts?.length) {
+          cctx.save();
+          cctx.strokeStyle = a.color || "#1E3A8A";
+          cctx.lineWidth = (a.widthNorm || 0.004) * w;
+          cctx.lineCap = "round"; cctx.lineJoin = "round";
+          cctx.beginPath();
+          cctx.moveTo(a.pts[0].x * w, a.pts[0].y * h);
+          for (let p = 1; p < a.pts.length; p++) cctx.lineTo(a.pts[p].x * w, a.pts[p].y * h);
+          if (a.pts.length === 1) cctx.lineTo(a.pts[0].x * w + 0.5, a.pts[0].y * h + 0.5);
+          cctx.stroke();
+          cctx.restore();
+        } else if (a.kind === "text" && a.text) {
+          cctx.save();
+          const pxSize = Math.max(10, Math.round((a.sizePt || 16) * (w / 595.28)));
+          cctx.font = `600 ${pxSize}px Inter, Helvetica, Arial, sans-serif`;
+          cctx.textBaseline = "top";
+          const tw = cctx.measureText(a.text).width;
+          const tx = a.x * w; const ty = a.y * h;
+          if (a.whiteout) {
+            cctx.fillStyle = "#FFFFFF";
+            cctx.fillRect(tx - 4, ty - 3, tw + 10, pxSize + 7);
+          }
+          cctx.fillStyle = a.color || "#0F172A";
+          cctx.fillText(a.text, tx, ty);
+          cctx.restore();
+        }
+      }
+    }
+
+    function redrawStudioOverlay() {
+      const ov = document.getElementById("studioOverlayCanvas");
+      if (!ov) return;
+      const cctx = ov.getContext("2d");
+      cctx.clearRect(0, 0, ov.width, ov.height);
+      drawAnnotationsOnCtx(cctx, ov.width, ov.height, getPageAnns(studioState.pageIndex), studioState.drawing);
+    }
+
+    function getCanvasNormCoords(ev, c) {
+      const r = c.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))),
+        y: Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height))),
+      };
+    }
+
+    (function wireUsbStudioEvents() {
+      const ov = document.getElementById("studioOverlayCanvas");
+      if (!ov) return;
+      ov.addEventListener("pointerdown", (ev) => {
+        if (studioState.kind === "none") return;
+        const pt = getCanvasNormCoords(ev, ov);
+        if (studioState.mode === "text") {
+          const inp = document.getElementById("studioTextInput");
+          let txt = String(inp?.value || "").trim();
+          if (!txt) {
+            const asked = window.prompt("Enter text to place here:");
+            if (!asked || !asked.trim()) return;
+            txt = asked.trim();
+            if (inp) inp.value = txt;
+          }
+          getPageAnns(studioState.pageIndex).push({
+            kind: "text",
+            x: pt.x,
+            y: Math.max(0, pt.y - 0.012),
+            text: txt,
+            sizePt: parseFloat(document.getElementById("studioTextSize").value || "16") || 16,
+            color: document.getElementById("studioTextColor").value || "#0F172A",
+            whiteout: document.getElementById("studioTextWhiteout").checked,
+          });
+          redrawStudioOverlay();
+          return;
+        }
+        if (studioState.mode === "draw") {
+          ev.preventDefault();
+          try { ov.setPointerCapture(ev.pointerId); } catch {}
+          const rawW = parseFloat(document.getElementById("studioInkWidth").value || "3.5") || 3.5;
+          studioState.drawing = { kind: "stroke", color: document.getElementById("studioInkColor").value || "#1E3A8A", widthNorm: rawW / Math.max(400, ov.width), pts: [pt] };
+          redrawStudioOverlay();
+          return;
+        }
+        if (studioState.mode === "redact") {
+          ev.preventDefault();
+          try { ov.setPointerCapture(ev.pointerId); } catch {}
+          studioState.drawing = { kind: "redact", fill: document.getElementById("studioRedactFill").value || "#000000", startX: pt.x, startY: pt.y, x: pt.x, y: pt.y, w: 0.005, h: 0.005 };
+          redrawStudioOverlay();
+        }
+      });
+      ov.addEventListener("pointermove", (ev) => {
+        if (!studioState.drawing) return;
+        ev.preventDefault();
+        const pt = getCanvasNormCoords(ev, ov);
+        if (studioState.drawing.kind === "stroke") {
+          studioState.drawing.pts.push(pt);
+        } else {
+          const sx = studioState.drawing.startX; const sy = studioState.drawing.startY;
+          studioState.drawing.x = Math.min(sx, pt.x);
+          studioState.drawing.y = Math.min(sy, pt.y);
+          studioState.drawing.w = Math.max(0.01, Math.abs(pt.x - sx));
+          studioState.drawing.h = Math.max(0.01, Math.abs(pt.y - sy));
+        }
+        redrawStudioOverlay();
+      });
+      const endDraw = (ev) => {
+        if (!studioState.drawing) return;
+        try { ov.releasePointerCapture(ev.pointerId); } catch {}
+        getPageAnns(studioState.pageIndex).push(studioState.drawing);
+        studioState.drawing = null;
+        redrawStudioOverlay();
+      };
+      ov.addEventListener("pointerup", endDraw);
+      ov.addEventListener("pointercancel", endDraw);
+
+      document.getElementById("studioFileInput")?.addEventListener("change", async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = "";
+        if (files.length) await handleStudioOpenFiles(files, false);
+      });
+      document.getElementById("studioMergeInput")?.addEventListener("change", async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = "";
+        if (files.length) await handleStudioOpenFiles(files, true);
+      });
+    })();
+
+    async function bakeAnnotationsIntoPdfBytes() {
+      if (studioState.kind !== "pdf" || !studioState.pdfBytes) return null;
+      const { PDFDocument, StandardFonts, rgb } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(studioState.pdfBytes);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pages = pdfDoc.getPages();
+      for (let pi = 0; pi < pages.length; pi++) {
+        const anns = studioState.annotations[pi] || [];
+        if (!anns.length) continue;
+        const pg = pages[pi];
+        const { width: pw, height: ph } = pg.getSize();
+        const strokes = [];
+        for (const a of anns) {
+          if (a.kind === "redact") {
+            const c = hexToRgb01(a.fill || "#000000");
+            const rw = a.w * pw; const rh = a.h * ph;
+            pg.drawRectangle({ x: a.x * pw, y: ph - (a.y * ph) - rh, width: rw, height: rh, color: rgb(c.r, c.g, c.b) });
+          } else if (a.kind === "text" && a.text) {
+            const safeTxt = sanitizeForPdfLib(a.text);
+            if (!safeTxt) continue;
+            const sz = a.sizePt || 16;
+            const tw = fontBold.widthOfTextAtSize(safeTxt, sz);
+            const tx = a.x * pw; const ty = ph - (a.y * ph) - sz;
+            if (a.whiteout) pg.drawRectangle({ x: tx - 3, y: ty - 3, width: tw + 8, height: sz + 6, color: rgb(1, 1, 1) });
+            const c = hexToRgb01(a.color || "#0F172A");
+            pg.drawText(safeTxt, { x: tx, y: ty, size: sz, font: fontBold, color: rgb(c.r, c.g, c.b) });
+          } else if (a.kind === "stroke") {
+            strokes.push(a);
+          }
+        }
+        if (strokes.length) {
+          const sc = document.createElement("canvas");
+          sc.width = Math.round(pw * 2); sc.height = Math.round(ph * 2);
+          const sctx = sc.getContext("2d");
+          drawAnnotationsOnCtx(sctx, sc.width, sc.height, strokes, null);
+          const pngEmb = await pdfDoc.embedPng(dataUrlToUint8(sc.toDataURL("image/png")));
+          pg.drawImage(pngEmb, { x: 0, y: 0, width: pw, height: ph });
+        }
+      }
+      return await pdfDoc.save();
+    }
+
+    function getCompositeStudioCanvas() {
+      const base = document.getElementById("studioBaseCanvas");
+      const out = document.createElement("canvas");
+      out.width = base.width || 800; out.height = base.height || 600;
+      const cctx = out.getContext("2d");
+      cctx.drawImage(base, 0, 0);
+      drawAnnotationsOnCtx(cctx, out.width, out.height, getPageAnns(studioState.pageIndex), null);
+      return out;
+    }
+
+    async function handleStudioOpenFiles(files, isMerge) {
+      try {
+        if (!isMerge && files.length === 1) {
+          const f = files[0];
+          const isPdf = f.type === "application/pdf" || (f.name || "").toLowerCase().endsWith(".pdf");
+          if (isPdf) {
+            const u8 = new Uint8Array(await f.arrayBuffer());
+            usbLastPdf = { name: f.name, bytes: u8.slice(), pages: 1 };
+            studioState.undoStack = [];
+            await loadPdfBytesIntoStudio(u8, f.name);
+            return;
+          }
+          const dUrl = await compressImgToDataUrl(f);
+          usbLastImg = { name: f.name, dataUrl: dUrl };
+          studioState.undoStack = [];
+          await loadImageDataUrlIntoStudio(dUrl, f.name);
+          return;
+        }
+        const { PDFDocument } = await getPdfLibMod();
+        let pdfDoc;
+        if (isMerge && studioState.kind === "pdf" && studioState.pdfBytes) {
+          pushStudioSnapshot();
+          pdfDoc = await PDFDocument.load((await bakeAnnotationsIntoPdfBytes()) || studioState.pdfBytes);
+        } else if (isMerge && studioState.kind === "image" && studioState.imageUrl) {
+          pushStudioSnapshot();
+          pdfDoc = await PDFDocument.load(await imageDataUrlToPdfBytes(getCompositeStudioCanvas().toDataURL("image/jpeg", 0.9)));
+        } else {
+          pdfDoc = await PDFDocument.create();
+        }
+        for (const f of files) {
+          if (f.type === "application/pdf" || (f.name || "").toLowerCase().endsWith(".pdf")) {
+            const src = await PDFDocument.load(new Uint8Array(await f.arrayBuffer()));
+            (await pdfDoc.copyPages(src, src.getPageIndices())).forEach((p) => pdfDoc.addPage(p));
+          } else {
+            const imgUrl = await compressImgToDataUrl(f);
+            const emb = imgUrl.startsWith("data:image/png") ? await pdfDoc.embedPng(dataUrlToUint8(imgUrl)) : await pdfDoc.embedJpg(dataUrlToUint8(imgUrl));
+            const pg = pdfDoc.addPage([emb.width, emb.height]);
+            pg.drawImage(emb, { x: 0, y: 0, width: emb.width, height: emb.height });
+          }
+        }
+        const mergedName = isMerge ? studioState.fileName.replace(/\.(jpg|jpeg|png)$/i, ".pdf") : ((files[0].name || "merged").replace(/\.[^.]+$/, "") + "-merged.pdf");
+        await loadPdfBytesIntoStudio(await pdfDoc.save(), mergedName);
+      } catch (e) {
+        alert("Could not open file: " + e.message);
+      }
+    }
+
+    async function studioChangePage(delta) {
+      if (studioState.kind !== "pdf") return;
+      const next = studioState.pageIndex + delta;
+      if (next < 0 || next >= studioState.pageCount) return;
+      studioState.pageIndex = next;
+      await renderStudioCurrentPage();
+    }
+
+    function studioUndo() {
+      const list = getPageAnns(studioState.pageIndex);
+      if (list.length > 0) { list.pop(); redrawStudioOverlay(); return; }
+      if (studioState.undoStack.length > 0) {
+        const snap = studioState.undoStack.pop();
+        if (snap.kind === "pdf" && snap.pdfBytes) {
+          loadPdfBytesIntoStudio(snap.pdfBytes, snap.fileName).then(() => {
+            studioState.annotations = snap.annotations || {};
+            studioState.pageIndex = Math.min(snap.pageIndex || 0, studioState.pageCount - 1);
+            renderStudioCurrentPage();
+          });
+        } else if (snap.kind === "image" && snap.imageUrl) {
+          loadImageDataUrlIntoStudio(snap.imageUrl, snap.fileName).then(() => {
+            studioState.annotations = snap.annotations || {};
+            renderStudioCurrentPage();
+          });
+        }
+      }
+    }
+
+    function studioClearPageEdits() {
+      studioState.annotations[studioState.pageIndex] = [];
+      redrawStudioOverlay();
+    }
+
+    async function studioRotateCurrentPage() {
+      if (studioState.kind === "image" && studioState.imageUrl) {
+        pushStudioSnapshot();
+        const src = getCompositeStudioCanvas();
+        const rot = document.createElement("canvas");
+        rot.width = src.height; rot.height = src.width;
+        const rctx = rot.getContext("2d");
+        rctx.translate(rot.width / 2, rot.height / 2);
+        rctx.rotate(Math.PI / 2);
+        rctx.drawImage(src, -src.width / 2, -src.height / 2);
+        await loadImageDataUrlIntoStudio(rot.toDataURL("image/jpeg", 0.92), studioState.fileName);
+        return;
+      }
+      if (studioState.kind !== "pdf" || !studioState.pdfBytes) return;
+      pushStudioSnapshot();
+      const baked = await bakeAnnotationsIntoPdfBytes();
+      const { PDFDocument, degrees } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(baked || studioState.pdfBytes);
+      const pg = pdfDoc.getPages()[studioState.pageIndex];
+      pg.setRotation(degrees(((pg.getRotation().angle || 0) + 90) % 360));
+      const curIdx = studioState.pageIndex;
+      await loadPdfBytesIntoStudio(await pdfDoc.save(), studioState.fileName);
+      studioState.pageIndex = curIdx;
+      await renderStudioCurrentPage();
+    }
+
+    async function studioDeleteCurrentPage() {
+      if (studioState.kind !== "pdf" || !studioState.pdfBytes || studioState.pageCount <= 1) return alert("Multi-page PDF required to delete a page.");
+      pushStudioSnapshot();
+      const baked = await bakeAnnotationsIntoPdfBytes();
+      const { PDFDocument } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(baked || studioState.pdfBytes);
+      pdfDoc.removePage(studioState.pageIndex);
+      const nextIdx = Math.max(0, Math.min(studioState.pageIndex, pdfDoc.getPageCount() - 1));
+      await loadPdfBytesIntoStudio(await pdfDoc.save(), studioState.fileName);
+      studioState.pageIndex = nextIdx;
+      await renderStudioCurrentPage();
+    }
+
+    async function runStudioAiTransform() {
+      const prompt = String(document.getElementById("studioAiInput")?.value || "").trim();
+      const btn = document.getElementById("btnStudioAiRun");
+      if (!prompt) return alert("Describe how you want AI to edit or generate first.");
+      btn.disabled = true; btn.textContent = "⏳ AI Working...";
+      try {
+        if (studioState.kind === "pdf" && studioState.pdfBytes) {
+          pushStudioSnapshot();
+          const ext = await extractPdfBytesInBrowser(studioState.pdfBytes.slice());
+          const txtBytes = new TextEncoder().encode(ext.text || "[Scanned PDF]");
+          const chatRes = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              question: "Apply this exact edit to the attached PDF document and output ONLY the complete, clean revised document text with # Headings and paragraphs (no commentary or external software instructions): " + prompt,
+              history: [],
+              web_search: false,
+              mode: document.getElementById("ai-mode").value,
+              api_key: document.getElementById("api-key").value.trim(),
+              attachment: ext.kind === "image"
+                ? { file_name: "page1.jpg", mime_type: "image/jpeg", data_base64: (ext.dataUrl || "").split(",")[1] || "" }
+                : { file_name: studioState.fileName + ".txt", mime_type: "text/plain", data_base64: uint8ToB64(txtBytes) },
+            }),
+          });
+          const chatData = await chatRes.json();
+          if (!chatData.answer) throw new Error(chatData.error || "AI PDF edit failed");
+          const newPdfBytes = await buildCleanPdfFromMarkdown(chatData.answer, studioState.fileName.replace(/\.pdf$/i, "") + " (AI Edited)");
+          await loadPdfBytesIntoStudio(newPdfBytes, studioState.fileName.replace(/\.pdf$/i, "") + "-edited.pdf");
+        } else {
+          if (studioState.kind === "image") pushStudioSnapshot();
+          const curImgUrl = studioState.kind === "image" ? getCompositeStudioCanvas().toDataURL("image/jpeg", 0.88) : "";
+          const imgRes = await fetch("/api/image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ prompt, image_data_url: curImgUrl }),
+          });
+          const imgData = await imgRes.json();
+          if (!imgData.ok) throw new Error(imgData.error || "AI Image edit failed");
+          await loadImageDataUrlIntoStudio(imgData.image_data_url, "jn-ai-studio.jpg");
+        }
+      } catch (e) {
+        alert("AI error: " + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = "✨ Apply AI Edit";
+      }
+    }
+
+    async function studioExportPdf() {
+      if (studioState.kind === "pdf" && studioState.pdfBytes) {
+        downloadBytes(await bakeAnnotationsIntoPdfBytes(), studioState.fileName.replace(/\.pdf$/i, "") + "-edited.pdf", "application/pdf");
+      } else if (studioState.kind === "image") {
+        const pdfB = await imageDataUrlToPdfBytes(getCompositeStudioCanvas().toDataURL("image/jpeg", 0.92));
+        downloadBytes(pdfB, studioState.fileName.replace(/\.[^.]+$/, "") + ".pdf", "application/pdf");
+      }
+    }
+
+    function studioExportPng() {
+      if (studioState.kind === "none") return;
+      const pngUrl = getCompositeStudioCanvas().toDataURL("image/png");
+      downloadBytes(dataUrlToUint8(pngUrl), studioState.fileName.replace(/\.[^.]+$/, "") + "-edited.png", "image/png");
+    }
 
     pollState();
   </script>

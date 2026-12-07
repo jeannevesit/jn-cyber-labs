@@ -301,6 +301,32 @@ func main() {
 		writeJSON(w, 200, map[string]any{"ok": true, "mode": mode, "provider": label})
 	})
 
+	mux.HandleFunc("/api/image", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]string{"error": "POST required"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 12*1024*1024)
+		var req struct {
+			Prompt       string `json:"prompt"`
+			ImageDataURL string `json:"image_data_url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "Invalid JSON payload"})
+			return
+		}
+		if strings.TrimSpace(req.Prompt) == "" {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "Prompt is required"})
+			return
+		}
+		outURL, modelLabel, err := askJNCloudImage(r.Context(), req.Prompt, req.ImageDataURL)
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "model": modelLabel, "image_data_url": outURL})
+	})
+
 	mux.HandleFunc("/api/chat", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, 405, map[string]string{"error": "POST required"})

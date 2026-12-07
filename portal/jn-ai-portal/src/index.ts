@@ -6373,6 +6373,50 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/public/ai/image" && request.method === "POST") {
+      if (!env.AI) {
+        return jsonResponse({ error: "Cloudflare Workers AI is not enabled on this portal." }, 503);
+      }
+      const clientHdr = request.headers.get("X-JN-Client") ?? "";
+      if (!clientHdr.startsWith("PC-Mac-Fix-Desktop/")) {
+        return jsonResponse({ error: "Desktop client header required." }, 403);
+      }
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const ipBucket = `pub_${ip}`;
+      let body: { prompt?: string; image_data_url?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON payload" }, 400);
+      }
+      const prompt = String(body.prompt ?? "").trim();
+      const imageDataUrl = String(body.image_data_url ?? "").trim();
+      if (prompt.length < 2) {
+        return jsonResponse({ error: "Please describe what to generate or how to edit the image." }, 400);
+      }
+      const rl = checkAndRecordRateLimit(ipBucket, "chat", true);
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            error: `Free hourly quota reached (${rl.limit} msgs/hr). Wait ${Math.ceil(rl.retryAfterSec / 60)} min.`,
+            retry_after_sec: rl.retryAfterSec,
+          },
+          429,
+        );
+      }
+      try {
+        const out = await runCloudflareImageAI(env.AI, prompt, imageDataUrl);
+        return jsonResponse({
+          ok: true,
+          model: `JN Cloud AI (${out.model})`,
+          image_data_url: out.imageDataUrl,
+          prompt_used: out.promptUsed,
+        });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Cloud AI image edit failed" }, 502);
+      }
+    }
+
     // 2. Agent Cloud Fleet Sync & Pull-Based Job Endpoints (Session-Scoped Bearer Token)
     if (url.pathname.startsWith("/api/agent/")) {
       if (!env.SESSION_SECRET) return jsonResponse({ error: "Portal not configured" }, 503);

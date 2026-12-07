@@ -58,7 +58,7 @@ func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (strin
 		baseURL = defaultCloudPortalURL
 	}
 
-	systemMsg := "You are JN AI (PC & Mac Fix), a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant. Today's date is " + time.Now().UTC().Format("2006-01-02") + ". Reply in the same language the user writes in. Be accurate, clear, concise, and strictly defensive.\n\nCurrent Machine Triage Context:\n" + sysCtx
+	systemMsg := "You are JN AI (PC & Mac Fix), a helpful defensive cybersecurity, document & PDF editing, PC/Mac troubleshooting, Excel, and general assistant.\n" + buildRealTimeClockAndPDFRule() + "\nReply in the same language the user writes in. Be accurate, clear, concise, and strictly defensive.\n\nCurrent Machine Triage Context:\n" + sysCtx
 	if req.WebSearch {
 		if snippets := fetchFreeWebSnippets(req.Question); snippets != "" {
 			systemMsg += "\n\nLive Web Search Results:\n" + snippets
@@ -132,9 +132,51 @@ func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (strin
 	}
 	label := parsed.Model
 	if label == "" {
-		label = "JN Cloud AI (Meta Llama 3.1)"
+		label = "JN Cloud AI (Meta Llama 3.3 70B)"
 	}
 	return strings.TrimSpace(parsed.Answer), label, nil
+}
+
+func askJNCloudImage(ctx context.Context, prompt, imageDataURL string) (string, string, error) {
+	baseURL, _, _ := getCloudCredentials()
+	if baseURL == "" {
+		baseURL = defaultCloudPortalURL
+	}
+	payloadMap := map[string]any{
+		"prompt":         prompt,
+		"image_data_url": imageDataURL,
+	}
+	body, _ := json.Marshal(payloadMap)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/public/ai/image", bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("X-JN-Client", "PC-Mac-Fix-Desktop/2.1")
+
+	aiClient := &http.Client{Timeout: 65 * time.Second}
+	resp, err := aiClient.Do(httpReq)
+	if err != nil {
+		return "", "", fmt.Errorf("could not reach JN Cloud Image AI: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var parsed struct {
+		OK           bool   `json:"ok"`
+		Model        string `json:"model"`
+		ImageDataURL string `json:"image_data_url"`
+		Error        string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 10*1024*1024)).Decode(&parsed); err != nil {
+		return "", "", fmt.Errorf("invalid image response from JN Cloud AI (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 || !parsed.OK || strings.TrimSpace(parsed.ImageDataURL) == "" {
+		if parsed.Error != "" {
+			return "", "", fmt.Errorf("%s", parsed.Error)
+		}
+		return "", "", fmt.Errorf("JN Cloud Image AI returned HTTP %d", resp.StatusCode)
+	}
+	return parsed.ImageDataURL, parsed.Model, nil
 }
 
 func validateCloudURL(raw string) (string, error) {

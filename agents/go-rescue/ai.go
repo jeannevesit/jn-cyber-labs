@@ -44,7 +44,13 @@ type ChatRequest struct {
 
 var (
 	thinkBlockRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
-	ddgSnippetRe = regexp.MustCompile(`(?s)class="result__snippet"[^>]*>(.*?)</a>`)
+	rssItemRe    = regexp.MustCompile(`(?is)<item>([\s\S]*?)</item>`)
+	rssTitleRe   = regexp.MustCompile(`(?is)<title>([\s\S]*?)</title>`)
+	rssPubRe     = regexp.MustCompile(`(?is)<pubDate>([\s\S]*?)</pubDate>`)
+	rssSourceRe  = regexp.MustCompile(`(?is)<source[^>]*>([\s\S]*?)</source>`)
+	cdataRe      = regexp.MustCompile(`(?is)<!\[CDATA\[([\s\S]*?)\]\]>`)
+	numEntRe     = regexp.MustCompile(`&#(\d+);`)
+	hexEntRe     = regexp.MustCompile(`&#x([0-9a-fA-F]+);`)
 	htmlTagRe    = regexp.MustCompile(`<[^>]+>`)
 )
 
@@ -359,12 +365,15 @@ func extractAttachmentText(att *ChatAttachment) string {
 		strings.HasSuffix(low, ".json") ||
 		strings.HasSuffix(low, ".txt") ||
 		strings.HasSuffix(low, ".md") ||
-		strings.HasSuffix(low, ".py") {
+		strings.HasSuffix(low, ".py") ||
+		strings.HasSuffix(low, ".xml") ||
+		strings.HasSuffix(low, ".yaml") ||
+		strings.HasSuffix(low, ".yml") {
 		raw, err := base64.StdEncoding.DecodeString(att.DataBase64)
 		if err == nil {
 			txt := string(raw)
-			if len(txt) > 8000 {
-				txt = txt[:8000] + "\n...[truncated]"
+			if len(txt) > 14000 {
+				txt = txt[:14000] + "\n...[truncated]"
 			}
 			return txt
 		}
@@ -372,55 +381,217 @@ func extractAttachmentText(att *ChatAttachment) string {
 	return ""
 }
 
-func fetchFreeWebSnippets(query string) string {
-	if !checkInternetOnline() || strings.TrimSpace(query) == "" {
-		return ""
-	}
-	client := &http.Client{Timeout: 6 * time.Second}
-	searchURL := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(query)
-	req, err := http.NewRequest("GET", searchURL, nil)
-	if err != nil {
-		return ""
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; JN-AI/2.0)")
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 200*1024))
-	if err != nil {
-		return ""
-	}
-	matches := ddgSnippetRe.FindAllStringSubmatch(string(bodyBytes), 5)
-	if len(matches) == 0 {
-		return ""
-	}
-	var lines []string
-	for i, m := range matches {
-		clean := strings.TrimSpace(htmlTagRe.ReplaceAllString(m[1], ""))
-		clean = strings.ReplaceAll(clean, "&quot;", "\"")
-		clean = strings.ReplaceAll(clean, "&amp;", "&")
-		clean = strings.ReplaceAll(clean, "&#x27;", "'")
-		if clean != "" {
-			lines = append(lines, fmt.Sprintf("%d. %s", i+1, clean))
+func decodeXMLEntitiesGo(s string) string {
+	s = cdataRe.ReplaceAllString(s, "$1")
+	s = numEntRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := numEntRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		var code int
+		_, _ = fmt.Sscanf(sub[1], "%d", &code)
+		if code > 0 {
+			return string(rune(code))
+		}
+		return m
+	})
+	s = hexEntRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := hexEntRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		var code int
+		_, _ = fmt.Sscanf(sub[1], "%x", &code)
+		if code > 0 {
+			return string(rune(code))
+		}
+		return m
+	})
+	s = htmlTagRe.ReplaceAllString(s, " ")
+	r := strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", "\"", "&apos;", "'", "&#39;", "'", "&#x27;", "'")
+	s = r.Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func parseRSSItemsGo(xmlStr string, limit int) []string {
+	var out []string
+	for _, m := range rssItemRe.FindAllStringSubmatch(xmlStr, limit+3) {
+		block := m[1]
+		tm := rssTitleRe.FindStringSubmatch(block)
+		if len(tm) < 2 {
+			continue
+		}
+		title := decodeXMLEntitiesGo(tm[1])
+		if title == "" {
+			continue
+		}
+		var metaParts []string
+		if sm := rssSourceRe.FindStringSubmatch(block); len(sm) >= 2 {
+			if src := decodeXMLEntitiesGo(sm[1]); src != "" {
+				metaParts = append(metaParts, src)
+			}
+		}
+		if pm := rssPubRe.FindStringSubmatch(block); len(pm) >= 2 {
+			if pub := decodeXMLEntitiesGo(pm[1]); pub != "" {
+				metaParts = append(metaParts, pub)
+			}
+		}
+		if len(metaParts) > 0 {
+			out = append(out, fmt.Sprintf("%s (%s)", title, strings.Join(metaParts, " · ")))
+		} else {
+			out = append(out, title)
+		}
+		if len(out) >= limit {
+			break
 		}
 	}
-	if len(lines) == 0 {
+	return out
+}
+
+func fetchFreeWebSnippets(query string) string {
+	cleanQ := strings.TrimSpace(query)
+	if !checkInternetOnline() || cleanQ == "" {
 		return ""
 	}
-	return "Live Web Search Results (" + time.Now().Format("2006-01-02") + "):\n" + strings.Join(lines, "\n")
+	if len(cleanQ) > 280 {
+		cleanQ = cleanQ[:280]
+	}
+	lowQ := strings.ToLower(cleanQ)
+	isPT := strings.ContainsAny(lowQ, "áàâãéêíóôõúç") ||
+		strings.Contains(lowQ, "notícia") || strings.Contains(lowQ, "noticias") ||
+		strings.Contains(lowQ, "hoje") || strings.Contains(lowQ, "brasil") ||
+		strings.Contains(lowQ, "qual ") || strings.Contains(lowQ, "quem ") ||
+		strings.Contains(lowQ, "manchetes") || strings.Contains(lowQ, "agora")
+
+	isGenericNews := strings.Contains(lowQ, "notícia") || strings.Contains(lowQ, "noticias") ||
+		strings.Contains(lowQ, "manchete") || strings.Contains(lowQ, "headlines") ||
+		strings.Contains(lowQ, "top news") || strings.Contains(lowQ, "breaking news")
+
+	client := &http.Client{Timeout: 4500 * time.Millisecond}
+	fetchFeed := func(feedURL string) []string {
+		req, err := http.NewRequest("GET", feedURL, nil)
+		if err != nil {
+			return nil
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36")
+		req.Header.Set("Accept", "application/rss+xml, application/xml, text/xml")
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		if err != nil {
+			return nil
+		}
+		return parseRSSItemsGo(string(b), 6)
+	}
+
+	var snippets []string
+	source := ""
+
+	if isGenericNews {
+		feeds := []string{"https://feeds.bbci.co.uk/news/world/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"}
+		if isPT {
+			feeds = []string{"https://feeds.bbci.co.uk/portuguese/rss.xml", "https://g1.globo.com/rss/g1/"}
+		}
+		for _, f := range feeds {
+			if items := fetchFeed(f); len(items) > 0 {
+				snippets = items
+				if strings.Contains(f, "bbc") {
+					source = "BBC News Live"
+				} else if strings.Contains(f, "g1") {
+					source = "G1 Globo Live"
+				} else {
+					source = "World News Live"
+				}
+				break
+			}
+		}
+	}
+
+	if len(snippets) == 0 {
+		mkt := "en-US"
+		hl := "hl=en-US&gl=US&ceid=US:en"
+		if isPT {
+			mkt = "pt-BR"
+			hl = "hl=pt-BR&gl=BR&ceid=BR:pt-419"
+		}
+		searchFeeds := []struct {
+			name string
+			u    string
+		}{
+			{"Bing News Live", fmt.Sprintf("https://www.bing.com/news/search?q=%s&format=rss&mkt=%s", url.QueryEscape(cleanQ), mkt)},
+			{"Google News Live", fmt.Sprintf("https://news.google.com/rss/search?q=%s&%s", url.QueryEscape(cleanQ), hl)},
+		}
+		for _, sf := range searchFeeds {
+			if items := fetchFeed(sf.u); len(items) > 0 {
+				snippets = items
+				source = sf.name
+				break
+			}
+		}
+	}
+
+	if len(snippets) == 0 {
+		wikiHost := "en.wikipedia.org"
+		if isPT {
+			wikiHost = "pt.wikipedia.org"
+		}
+		wikiURL := fmt.Sprintf("https://%s/w/api.php?action=query&list=search&srsearch=%s&utf8=&format=json&srlimit=4", wikiHost, url.QueryEscape(cleanQ))
+		if req, err := http.NewRequest("GET", wikiURL, nil); err == nil {
+			req.Header.Set("User-Agent", "JN-AI-Portable/2.1 (https://ai.jeannevesit.com)")
+			if resp, err := client.Do(req); err == nil {
+				defer resp.Body.Close()
+				var wj struct {
+					Query struct {
+						Search []struct {
+							Title   string `json:"title"`
+							Snippet string `json:"snippet"`
+						} `json:"search"`
+					} `json:"query"`
+				}
+				if json.NewDecoder(io.LimitReader(resp.Body, 128*1024)).Decode(&wj) == nil {
+					for _, it := range wj.Query.Search {
+						if it.Title != "" && it.Snippet != "" {
+							snippets = append(snippets, it.Title+": "+decodeXMLEntitiesGo(it.Snippet))
+						}
+					}
+					if len(snippets) > 0 {
+						source = "Wikipedia Live"
+					}
+				}
+			}
+		}
+	}
+
+	if len(snippets) == 0 {
+		return ""
+	}
+	today := time.Now().Format("2006-01-02")
+	return fmt.Sprintf("Live Web Search Results (%s, %s):\n- %s", source, today, strings.Join(snippets, "\n- "))
+}
+
+func buildRealTimeClockAndPDFRule() string {
+	now := time.Now()
+	return fmt.Sprintf(
+		"CRITICAL REAL-TIME CLOCK: Today's exact date is %s (%s), and the current year is %d. ALWAYS trust this real-time system clock over your older training cutoff — NEVER claim the current year is 2023 or 2024.\n"+
+			"BUILT-IN PDF & DOCUMENT EDITOR: This JN AI desktop application automatically compiles your response into a real downloadable .pdf file using its built-in PDF-Lib engine whenever the user attaches a PDF/document or asks to edit, rewrite, translate, fill, or generate a PDF. NEVER tell the user that you cannot edit or generate PDFs, and NEVER tell them to use external software like Adobe Acrobat or Smallpdf! Instead, directly output the complete, revised, ready-to-download document text cleanly structured with # Headings and clear paragraphs/bullets.",
+		now.Format("2006-01-02"), now.Format(time.RFC1123), now.Year(),
+	)
 }
 
 func askLocalOpenAICompat(ctx context.Context, baseURL, model, sysCtx string, req ChatRequest) (string, error) {
-	today := time.Now().Format("2006-01-02")
 	webCtx := ""
 	if req.WebSearch {
 		webCtx = fetchFreeWebSnippets(req.Question)
 	}
 	systemMsg := fmt.Sprintf(
-		"Today's date is %s. You are JN AI, a smart general-purpose, Excel, IT troubleshooting, and cybersecurity assistant running locally from Jean Neves's portable JN Cyber Labs toolkit. Answer clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer or security.\n\nOptional PC Diagnostic Context:\n%s",
-		today, sysCtx,
+		"You are JN AI, a smart general-purpose, document & PDF editing, Excel, IT troubleshooting, and cybersecurity assistant running locally from the portable JN AI toolkit.\n%s\nAnswer clearly and directly in the same language the user writes (Portuguese or English). Only mention the PC scan context if the user asks about their computer or security.\n\nOptional PC Diagnostic Context:\n%s",
+		buildRealTimeClockAndPDFRule(), sysCtx,
 	)
 	if webCtx != "" {
 		systemMsg += "\n\nUse these fresh web search results to answer accurately:\n" + webCtx
@@ -547,9 +718,8 @@ func askGeminiMultimodal(ctx context.Context, apiKey, sysCtx string, req ChatReq
 	for _, turn := range req.History {
 		fmt.Fprintf(&hist, "%s: %s\n", strings.ToUpper(turn.Role), turn.Content)
 	}
-	today := time.Now().Format("2006-01-02")
-	prompt := fmt.Sprintf("Today's date is %s. You are JN AI, a smart general-purpose, Excel, IT repair, and cybersecurity assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s\nConversation so far:\n%s\nUSER: %s",
-		today, sysCtx, hist.String(), req.Question)
+	prompt := fmt.Sprintf("You are JN AI, a smart general-purpose, document & PDF editing, Excel, IT repair, and cybersecurity assistant.\n%s\nReply clearly in the user's language.\n\nOptional PC Context:\n%s\nConversation so far:\n%s\nUSER: %s",
+		buildRealTimeClockAndPDFRule(), sysCtx, hist.String(), req.Question)
 	if req.WebSearch {
 		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
 			prompt += "\n\nLive Web Search Results:\n" + webCtx
@@ -697,10 +867,9 @@ func discoverOpenAIModel(ctx context.Context, apiKey string) string {
 }
 
 func askOpenAICloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, string, error) {
-	today := time.Now().Format("2006-01-02")
 	systemMsg := fmt.Sprintf(
-		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
-		today, sysCtx,
+		"You are JN AI, a cybersecurity, document & PDF editing, Windows/macOS IT repair, Excel, and general assistant.\n%s\nReply clearly in the user's language.\n\nOptional PC Context:\n%s",
+		buildRealTimeClockAndPDFRule(), sysCtx,
 	)
 	if req.WebSearch {
 		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
@@ -829,10 +998,9 @@ func discoverClaudeModel(ctx context.Context, apiKey string) string {
 }
 
 func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest) (string, string, error) {
-	today := time.Now().Format("2006-01-02")
 	systemMsg := fmt.Sprintf(
-		"Today's date is %s. You are JN AI, a cybersecurity, Windows/macOS IT repair, Excel, and general assistant. Reply clearly in the user's language.\n\nOptional PC Context:\n%s",
-		today, sysCtx,
+		"You are JN AI, a cybersecurity, document & PDF editing, Windows/macOS IT repair, Excel, and general assistant.\n%s\nReply clearly in the user's language.\n\nOptional PC Context:\n%s",
+		buildRealTimeClockAndPDFRule(), sysCtx,
 	)
 	if req.WebSearch {
 		if webCtx := fetchFreeWebSnippets(req.Question); webCtx != "" {
