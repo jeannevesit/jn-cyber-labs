@@ -103,28 +103,28 @@ const ARTIFACTS: Record<string, ArtifactMeta> = {
     id: "windows-x64",
     key: "JN-AI.exe",
     filename: "JN-AI.exe",
-    label: "JN AI — Windows x64 Portable Executable",
-    platform: "Windows 10/11 (x64)",
-    notes: "Double-click anywhere. Auto-elevates for system repairs, Cloud Fleet sync & AI chat.",
-    tipLabel: 'Windows SmartScreen: click "More info" → "Run anyway".',
+    label: "PC & Mac Fix — Windows",
+    platform: "Windows (Most PCs)",
+    notes: "Double-click to scan, clean junk, repair Windows registry/system files, and chat with AI. Zero installation required.",
+    tipLabel: 'First-time Windows notice (independent open-source build): click "More info" → "Run anyway".',
   },
   "windows-arm64": {
     id: "windows-arm64",
     key: "JN-AI-ARM64.exe",
     filename: "JN-AI-ARM64.exe",
-    label: "JN AI — Windows ARM64 (UTM / Snapdragon)",
-    platform: "Windows 11 ARM64",
-    notes: "Native ARM64 Windows portable binary for Apple Silicon VMs & Snapdragon PCs.",
-    tipLabel: 'Windows SmartScreen: click "More info" → "Run anyway".',
+    label: "PC & Mac Fix — Windows ARM64",
+    platform: "Windows ARM64",
+    notes: "Native version for Windows ARM64 laptops (Snapdragon Copilot+ PCs & Apple Silicon VMs). Double-click to run.",
+    tipLabel: 'First-time Windows notice (independent open-source build): click "More info" → "Run anyway".',
   },
   "macos-arm64": {
     id: "macos-arm64",
     key: "JN-AI-macOS.zip",
     filename: "JN-AI-macOS.zip",
-    label: "JN AI.app — macOS Apple Silicon Bundle",
-    platform: "macOS (Apple Silicon)",
-    notes: "Unzip and double-click JN AI.app. Includes native Mach-O launcher, Cloud Sync & CLI binary.",
-    tipLabel: "macOS Gatekeeper: System Settings → Privacy & Security → Open Anyway, or run in Terminal:",
+    label: "PC & Mac Fix — macOS Apple Silicon (ARM)",
+    platform: "macOS Apple Silicon (ARM)",
+    notes: "Unzip and double-click JN AI.app on M1 / M2 / M3 / M4 Macs. Or use the 1-Line Mac command in the first tab to skip Gatekeeper.",
+    tipLabel: "First-time macOS notice: System Settings → Privacy & Security → Open Anyway, or run in Terminal:",
     tipCmd: "xattr -dr com.apple.quarantine ~/Downloads/JN-AI-macOS",
   },
 };
@@ -1500,7 +1500,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     .map((a) => {
       const stored = metaMap.get(a.key);
       const available = metaMap.has(a.key);
-      const hashLine = stored?.sha256 ? `<div class="hash">SHA-256: ${stored.sha256.slice(0, 16)}…</div>` : "";
+      const hashLine = stored?.sha256
+        ? `<div class="hash">SHA-256: ${stored.sha256.slice(0, 16)}… · <a href="https://www.virustotal.com/gui/file/${stored.sha256}" target="_blank" rel="noopener noreferrer" style="color:#34D399;text-decoration:none;">🛡️ Verify on VirusTotal ↗</a></div>`
+        : "";
       const tipHtml = a.tipLabel
         ? `<div class="tip"><div>${escapeHtml(a.tipLabel)}</div>${a.tipCmd ? `<pre class="cmd">${escapeHtml(a.tipCmd)}</pre>` : ""}</div>`
         : "";
@@ -1973,6 +1975,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     </section>
 
     <section id="tab-downloads" class="panel">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="plat">PC &amp; MAC FIX · ZERO-INSTALL DESKTOP APP</div>
+        <div class="title">Download PC &amp; Mac Fix — Safe Security, Cleanup &amp; AI Tool</div>
+        <div class="notes">100% open-source &amp; transparent (<a href="https://github.com/jeannevesit/jn-cyber-labs" target="_blank" rel="noopener noreferrer" style="color:#34D399;">GitHub Source ↗</a>). Every download includes its live SHA-256 checksum and a 1-click VirusTotal verification link.</div>
+      </div>
       <div class="grid">${cards}</div>
     </section>
 
