@@ -16,6 +16,9 @@
       "id": "3c271498e63441a3a67f208ebf978979"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "routes": [
     { "pattern": "ai.jeannevesit.com", "custom_domain": true }
   ]

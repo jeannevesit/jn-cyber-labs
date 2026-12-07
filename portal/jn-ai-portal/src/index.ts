@@ -15,6 +15,7 @@
 
 export interface Env {
   RELEASES_KV: KVNamespace;
+  AI?: { run: (model: string, input: Record<string, unknown>) => Promise<unknown> };
   PORTAL_PASSWORD: string;
   SESSION_SECRET: string;
   AGENT_SYNC_TOKEN?: string;
@@ -2508,6 +2509,84 @@ export default {
         });
         console.log(JSON.stringify({ event: "agent_job_finished", job_id: jobId, status: target.status }));
         return jsonResponse({ ok: true, job: target });
+      }
+
+      if (url.pathname === "/api/agent/ai" && request.method === "POST") {
+        if (!env.AI) {
+          return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
+        }
+        let body: {
+          messages?: Array<{ role?: string; content?: string }>;
+          image_data_url?: string;
+        };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return jsonResponse({ error: "Invalid JSON payload" }, 400);
+        }
+        const rawMsgs = Array.isArray(body.messages) ? body.messages : [];
+        const cleanMsgs = rawMsgs
+          .slice(-14)
+          .map((m) => ({
+            role: m.role === "system" || m.role === "assistant" ? m.role : "user",
+            content: String(m.content ?? "").slice(0, 8000),
+          }))
+          .filter((m) => m.content.trim().length > 0);
+        if (cleanMsgs.length === 0) {
+          return jsonResponse({ error: "At least one message is required." }, 400);
+        }
+
+        const extractText = (out: unknown): string => {
+          if (!out) return "";
+          if (typeof out === "string") return out.trim();
+          const obj = out as Record<string, unknown>;
+          if (typeof obj.response === "string") return obj.response.trim();
+          if (typeof obj.result === "string") return obj.result.trim();
+          const choices = obj.choices as Array<{ message?: { content?: string } }> | undefined;
+          if (choices?.[0]?.message?.content) return String(choices[0].message.content).trim();
+          return "";
+        };
+
+        const imageDataUrl = String(body.image_data_url ?? "").trim();
+        try {
+          if (imageDataUrl.startsWith("data:image/")) {
+            try {
+              const visOut = await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+                messages: cleanMsgs,
+                image: imageDataUrl,
+                max_tokens: 800,
+              });
+              const txt = extractText(visOut);
+              if (txt) {
+                return jsonResponse({ ok: true, model: "JN Cloud AI (Meta Llama 3.2 Vision)", answer: txt });
+              }
+            } catch {
+              // Fall back to text Llama below if vision model unavailable
+            }
+          }
+
+          let out: unknown;
+          let modelLabel = "JN Cloud AI (Meta Llama 3.1)";
+          try {
+            out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+              messages: cleanMsgs,
+              max_tokens: 900,
+            });
+          } catch {
+            out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+              messages: cleanMsgs,
+              max_tokens: 900,
+            });
+          }
+          const answer = extractText(out);
+          if (!answer) {
+            return jsonResponse({ error: "Workers AI returned an empty response." }, 502);
+          }
+          return jsonResponse({ ok: true, model: modelLabel, answer });
+        } catch (err) {
+          console.error(JSON.stringify({ event: "workers_ai_error", msg: err instanceof Error ? err.message : String(err) }));
+          return jsonResponse({ error: err instanceof Error ? err.message : "Cloud AI inference failed" }, 502);
+        }
       }
 
       return jsonResponse({ error: "Not found" }, 404);

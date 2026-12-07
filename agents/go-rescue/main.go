@@ -193,10 +193,22 @@ func main() {
 			"history":      auditHistory,
 			"local_llm":    detectLocalLLM(),
 			"portable_llm": portableLLMInfo(),
+			"llm_download": getLlamaDownloadStatus(),
 			"is_admin":     isElevated(),
 			"online":       checkInternetOnline(),
 			"cloud":        getCloudStatus(),
 		})
+	})
+
+	mux.HandleFunc("/api/llm/download", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, 200, getLlamaDownloadStatus())
+		case http.MethodPost:
+			writeJSON(w, 200, startLocalLlamaDownload())
+		default:
+			writeJSON(w, 405, map[string]string{"error": "GET or POST required"})
+		}
 	})
 
 	mux.HandleFunc("/api/remediate", func(w http.ResponseWriter, r *http.Request) {
@@ -319,11 +331,23 @@ func main() {
 		}
 
 		switch effectiveMode {
+		case "cloud_llama":
+			ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
+			if err != nil {
+				writeJSON(w, 200, map[string]string{
+					"provider": "JN Cloud AI Error",
+					"answer":   fmt.Sprintf("Could not reach JN Cloud AI (Meta Llama): %v\n\nMake sure you launched JN AI from your portal 1-liner, or paste a Gemini / OpenAI / Claude API key.", err),
+				})
+				return
+			}
+			writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
+			return
+
 		case "gemini":
 			if apiKey == "" {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Gemini Setup Required",
-					"answer":   "Please paste your Google Gemini API key (AIza...) in the API Key field above (stored in browser memory only, never saved to the USB), or switch to 'USB Portable AI (Offline)'.",
+					"answer":   "Please paste your Google Gemini API key (AIza...) in the API Key field above (stored in browser memory only), or switch to 'JN Cloud AI (Meta Llama 3.1)'.",
 				})
 				return
 			}
@@ -331,7 +355,7 @@ func main() {
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Gemini Cloud Error",
-					"answer":   fmt.Sprintf("Could not reach Gemini API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+					"answer":   fmt.Sprintf("Could not reach Gemini API: %v\n\nVerify your API key and Internet connection.", err),
 				})
 				return
 			}
@@ -342,7 +366,7 @@ func main() {
 			if apiKey == "" {
 				writeJSON(w, 200, map[string]string{
 					"provider": "OpenAI Setup Required",
-					"answer":   "Please paste your OpenAI ChatGPT API key (sk-...) in the API Key field above (browser memory only), or switch to 'USB Portable AI (Offline)'.",
+					"answer":   "Please paste your OpenAI ChatGPT API key (sk-...) in the API Key field above (browser memory only), or switch to 'JN Cloud AI (Meta Llama 3.1)'.",
 				})
 				return
 			}
@@ -350,7 +374,7 @@ func main() {
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "OpenAI Cloud Error",
-					"answer":   fmt.Sprintf("Could not reach OpenAI API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+					"answer":   fmt.Sprintf("Could not reach OpenAI API: %v\n\nVerify your API key and Internet connection.", err),
 				})
 				return
 			}
@@ -361,7 +385,7 @@ func main() {
 			if apiKey == "" {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Claude Setup Required",
-					"answer":   "Please paste your Anthropic Claude API key (sk-ant-...) in the API Key field above (browser memory only), or switch to 'USB Portable AI (Offline)'.",
+					"answer":   "Please paste your Anthropic Claude API key (sk-ant-...) in the API Key field above (browser memory only), or switch to 'JN Cloud AI (Meta Llama 3.1)'.",
 				})
 				return
 			}
@@ -369,7 +393,7 @@ func main() {
 			if err != nil {
 				writeJSON(w, 200, map[string]string{
 					"provider": "Claude Cloud Error",
-					"answer":   fmt.Sprintf("Could not reach Anthropic Claude API: %v\n\nVerify your API key and Internet connection, or switch back to 'USB Portable AI (Offline)'.", err),
+					"answer":   fmt.Sprintf("Could not reach Anthropic Claude API: %v\n\nVerify your API key and Internet connection.", err),
 				})
 				return
 			}
@@ -407,7 +431,10 @@ func main() {
 			if localURL != "" {
 				ans, err := askLocalOpenAICompat(r.Context(), localURL, model, sysCtx, req)
 				if err == nil {
-					provider := "USB Portable AI (100% Offline)"
+					provider := "Local Meta Llama (Offline)"
+					if portableLLMInfo()["source"] == "usb" {
+						provider = "USB Offline AI (Qwen3.5)"
+					}
 					if strings.Contains(localURL, "11434") {
 						provider = "Ollama (Local)"
 					} else if strings.Contains(localURL, "1234") {
@@ -417,15 +444,30 @@ func main() {
 					return
 				}
 				writeJSON(w, 200, map[string]string{
-					"provider": "USB Portable AI Error",
+					"provider": "Local AI Error",
 					"answer":   fmt.Sprintf("Local LLM error: %v", err),
 				})
 				return
 			}
+			// No local/USB LLM running: automatically use free JN Cloud AI (Meta Llama 3.1) when connected!
+			if effectiveMode == "auto" {
+				if _, _, cloudOK := getCloudCredentials(); cloudOK {
+					ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
+					if err == nil {
+						writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
+						return
+					}
+					writeJSON(w, 200, map[string]string{
+						"provider": "JN Cloud AI Error",
+						"answer":   fmt.Sprintf("Could not reach JN Cloud AI (Meta Llama): %v", err),
+					})
+					return
+				}
+			}
 		}
 
 		writeJSON(w, 200, map[string]string{
-			"provider": "Built-in Offline Analyst",
+			"provider": "JN AI Assistant",
 			"answer":   offlineAssistantAnswer(req, rep),
 		})
 	})

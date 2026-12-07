@@ -46,6 +46,85 @@ func getCloudStatus() CloudStatus {
 	return cloudState
 }
 
+func getCloudCredentials() (string, string, bool) {
+	cloudMu.Lock()
+	defer cloudMu.Unlock()
+	return cloudState.URL, cloudToken, cloudState.Connected && cloudToken != ""
+}
+
+func askJNCloudLlama(ctx context.Context, sysCtx string, req ChatRequest) (string, string, error) {
+	baseURL, token, ok := getCloudCredentials()
+	if !ok {
+		return "", "", fmt.Errorf("not connected to JN AI Cloud Portal")
+	}
+
+	systemMsg := "You are JN AI, a defensive cybersecurity, IT troubleshooting, Excel, and coding assistant. Be accurate, clear, and concise. Only recommend safe, defensive actions.\n\nCurrent Machine Triage Context:\n" + sysCtx
+	if req.WebSearch {
+		if snippets := fetchFreeWebSnippets(req.Question); snippets != "" {
+			systemMsg += "\n\nLive Web Search Results:\n" + snippets
+		}
+	}
+
+	msgs := []map[string]string{{"role": "system", "content": systemMsg}}
+	for _, h := range req.History {
+		if h.Role == "user" || h.Role == "assistant" {
+			msgs = append(msgs, map[string]string{"role": h.Role, "content": h.Content})
+		}
+	}
+
+	userText := req.Question
+	var imageDataURL string
+	if req.Attachment != nil && req.Attachment.DataBase64 != "" {
+		if strings.HasPrefix(req.Attachment.MimeType, "image/") {
+			imageDataURL = "data:" + req.Attachment.MimeType + ";base64," + req.Attachment.DataBase64
+		} else if txt := extractAttachmentText(req.Attachment); txt != "" {
+			userText += fmt.Sprintf("\n\n[Attached file: %s]\n%s", req.Attachment.FileName, txt)
+		}
+	}
+	msgs = append(msgs, map[string]string{"role": "user", "content": userText})
+
+	payloadMap := map[string]any{"messages": msgs}
+	if imageDataURL != "" {
+		payloadMap["image_data_url"] = imageDataURL
+	}
+	body, _ := json.Marshal(payloadMap)
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/agent/ai", bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+token)
+
+	aiClient := &http.Client{Timeout: 45 * time.Second}
+	resp, err := aiClient.Do(httpReq)
+	if err != nil {
+		return "", "", fmt.Errorf("could not reach JN Cloud AI: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var parsed struct {
+		OK     bool   `json:"ok"`
+		Model  string `json:"model"`
+		Answer string `json:"answer"`
+		Error  string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 512*1024)).Decode(&parsed); err != nil {
+		return "", "", fmt.Errorf("invalid response from JN Cloud AI (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 || !parsed.OK || strings.TrimSpace(parsed.Answer) == "" {
+		if parsed.Error != "" {
+			return "", "", fmt.Errorf("%s", parsed.Error)
+		}
+		return "", "", fmt.Errorf("JN Cloud AI returned HTTP %d", resp.StatusCode)
+	}
+	label := parsed.Model
+	if label == "" {
+		label = "JN Cloud AI (Meta Llama 3.1)"
+	}
+	return strings.TrimSpace(parsed.Answer), label, nil
+}
+
 func validateCloudURL(raw string) (string, error) {
 	u := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if u == "" {

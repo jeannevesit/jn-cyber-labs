@@ -52,6 +52,7 @@ type PortableLLMState struct {
 	mu          sync.Mutex
 	cmd         *exec.Cmd
 	status      string // "not_found" | "starting" | "ready" | "error"
+	source      string // "none" | "usb" | "local"
 	modelName   string
 	serverPath  string
 	lastError   string
@@ -60,19 +61,26 @@ type PortableLLMState struct {
 
 var portableLLM = &PortableLLMState{
 	status: "not_found",
+	source: "none",
 	port:   8081,
 }
 
-func usbRootCandidates() []string {
+type llmCandidateRoot struct {
+	path   string
+	source string
+}
+
+func usbRootCandidates() []llmCandidateRoot {
 	d := exeDir()
-	return []string{
-		d,
-		filepath.Clean(filepath.Join(d, "..", "..", "..")), // macOS .app/Contents/Resources -> parent folder
-		".",
+	return []llmCandidateRoot{
+		{path: d, source: "usb"},
+		{path: filepath.Clean(filepath.Join(d, "..", "..", "..")), source: "usb"}, // macOS .app/Contents/Resources -> parent folder
+		{path: ".", source: "usb"},
+		{path: localLlamaBaseDir(), source: "local"}, // downloaded local Llama (~/.jn-ai/LLM)
 	}
 }
 
-func findPortableLLMBinaryAndModel() (string, string, string, string) {
+func findPortableLLMBinaryAndModel() (string, string, string, string, string) {
 	var subDir, binName string
 	switch runtime.GOOS {
 	case "windows":
@@ -90,8 +98,8 @@ func findPortableLLMBinaryAndModel() (string, string, string, string) {
 		binName = "llama-server"
 	}
 
-	for _, root := range usbRootCandidates() {
-		llmDir := filepath.Join(root, "LLM")
+	for _, cand := range usbRootCandidates() {
+		llmDir := filepath.Join(cand.path, "LLM")
 		modelsDir := filepath.Join(llmDir, "models")
 		binRoot := filepath.Join(llmDir, subDir)
 
@@ -125,10 +133,10 @@ func findPortableLLMBinaryAndModel() (string, string, string, string) {
 			return nil
 		})
 		if foundBin != "" {
-			return foundBin, foundModel, foundMMProj, filepath.Base(foundModel)
+			return foundBin, foundModel, foundMMProj, filepath.Base(foundModel), cand.source
 		}
 	}
-	return "", "", "", ""
+	return "", "", "", "", "none"
 }
 
 func startPortableUSBLLM() {
@@ -137,15 +145,17 @@ func startPortableUSBLLM() {
 		portableLLM.mu.Unlock()
 		return
 	}
-	binPath, modelPath, mmprojPath, modelName := findPortableLLMBinaryAndModel()
+	binPath, modelPath, mmprojPath, modelName, srcKind := findPortableLLMBinaryAndModel()
 	if binPath == "" || modelPath == "" {
 		portableLLM.status = "not_found"
+		portableLLM.source = "none"
 		portableLLM.mu.Unlock()
 		return
 	}
 
 	if isLlamaHealthOK(portableLLM.port) {
 		portableLLM.status = "ready"
+		portableLLM.source = srcKind
 		portableLLM.modelName = modelName
 		portableLLM.serverPath = binPath
 		portableLLM.mu.Unlock()
@@ -153,6 +163,7 @@ func startPortableUSBLLM() {
 	}
 
 	portableLLM.status = "starting"
+	portableLLM.source = srcKind
 	portableLLM.modelName = modelName
 	portableLLM.serverPath = binPath
 
@@ -246,6 +257,7 @@ func portableLLMInfo() map[string]string {
 	defer portableLLM.mu.Unlock()
 	return map[string]string{
 		"status": portableLLM.status,
+		"source": portableLLM.source,
 		"model":  portableLLM.modelName,
 		"error":  portableLLM.lastError,
 	}
@@ -254,17 +266,25 @@ func portableLLMInfo() map[string]string {
 func detectLocalLLM() string {
 	portableLLM.mu.Lock()
 	st := portableLLM.status
+	src := portableLLM.source
 	mName := portableLLM.modelName
 	portableLLM.mu.Unlock()
 
 	if st == "ready" || isLlamaHealthOK(8081) {
-		if mName != "" {
-			return fmt.Sprintf("USB Portable AI (%s · 100%% Offline)", mName)
+		prefix := "Local Llama"
+		if src == "usb" {
+			prefix = "USB Offline AI"
 		}
-		return "USB Portable llama.cpp (localhost:8081)"
+		if mName != "" {
+			return fmt.Sprintf("%s (%s)", prefix, mName)
+		}
+		return prefix + " (localhost:8081)"
 	}
 	if st == "starting" {
-		return fmt.Sprintf("Loading USB Portable AI (%s)...", mName)
+		if src == "usb" {
+			return fmt.Sprintf("Loading USB Offline AI (%s)...", mName)
+		}
+		return fmt.Sprintf("Loading Local Llama (%s)...", mName)
 	}
 
 	client := &http.Client{Timeout: 650 * time.Millisecond}
@@ -906,14 +926,10 @@ func askClaudeCloud(ctx context.Context, apiKey, sysCtx string, req ChatRequest)
 func offlineAssistantAnswer(req ChatRequest, rep *TriageReport) string {
 	info := portableLLMInfo()
 	if info["status"] == "starting" {
-		return fmt.Sprintf("Your USB Portable AI (%s) is still loading into memory (takes ~15-25 seconds on first start). Please send your message again in a few seconds!", info["model"])
+		return fmt.Sprintf("Your local AI model (%s) is still loading into memory (takes ~15-25 seconds on first start). Please send your message again in a few seconds!", info["model"])
 	}
 	if hint := explainKnownError(req.Question, 0); hint != "" {
 		return "Known Windows Error Analysis:\n" + hint
 	}
-	if rep == nil {
-		return "No AI provider responded. Select 'USB Portable AI (Offline)' or paste a valid Gemini / OpenAI / Claude API key."
-	}
-	return fmt.Sprintf("Offline fallback active (USB LLM status: %s). Host %s Health Score: %d/100 (%d finding(s)). Select 'Auto' or 'USB Portable AI' to chat with Qwen3.5.",
-		info["status"], rep.Hostname, rep.HealthScore, len(rep.Findings))
+	return "AI Setup Needed: launch JN AI via your portal's 1-line command for instant free Meta Llama 3.1 Cloud AI, click '⬇ Download Local Llama' above to install Llama 3.2 locally, or paste a Gemini / OpenAI / Claude API key."
 }

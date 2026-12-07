@@ -462,20 +462,6 @@
 
     <div class="theme-box">
       <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700; display:flex; justify-content:space-between; align-items:center;">
-        <span>☁️ CLOUD FLEET</span>
-        <span id="cloud-dot" style="font-size:10px; color:var(--muted);">LOCAL</span>
-      </div>
-      <input id="cloud-url" type="text" value="https://ai.jeannevesit.com" placeholder="Cloud Portal URL" style="padding:6px 8px; font-size:11px; width:100%;" />
-      <input id="cloud-token" type="password" placeholder="Paste Cloud Sync Key" style="padding:6px 8px; font-size:11px; width:100%;" />
-      <div class="theme-row">
-        <button class="chip-btn active" id="btn-cloud-connect" style="flex:1;">Connect Cloud</button>
-        <button class="chip-btn hidden" id="btn-cloud-disconnect" style="flex:1; color:var(--red); border-color:rgba(248,113,113,0.45);">Disconnect</button>
-      </div>
-      <div id="cloud-msg" style="font-size:10px; color:var(--muted); line-height:1.35;">Sync scans &amp; allow approved remote fixes.</div>
-    </div>
-
-    <div class="theme-box">
-      <div style="font-family:ui-monospace,monospace; color:var(--accent); font-weight:700; display:flex; justify-content:space-between; align-items:center;">
         <span>VISUAL THEME</span>
         <button class="chip-btn active" id="btn-toggle-rain" style="flex:0 0 auto; padding:2px 7px; font-size:10px;">Rain: ON</button>
       </div>
@@ -488,16 +474,17 @@
     <div class="telemetry-box">
       <div style="color:var(--text); font-weight:700; margin-bottom:2px;"><span class="pulse-dot"></span> NODE TELEMETRY</div>
       ADMIN: <span id="side-admin" style="color:var(--accent);">checking...</span><br/>
-      NET: <span id="side-net" style="color:var(--green);">checking...</span> · LOGS: <code>Reports\</code>
+      NET: <span id="side-net" style="color:var(--green);">checking...</span> · CLOUD: <span id="side-cloud" style="color:var(--muted);">LOCAL</span><br/>
+      LOGS: <code>Reports\</code>
     </div>
   </aside>
 
   <main>
     <div class="header">
       <div>
-        <div class="header-kicker"><span class="pulse-dot"></span> PORTABLE NEURAL SECURITY &amp; REPAIR CONSOLE</div>
+        <div class="header-kicker"><span class="pulse-dot"></span> NEURAL SECURITY &amp; REPAIR CONSOLE</div>
         <h1 id="pc-title">JN AI — Cyber Vault 3D Edition</h1>
-        <p>Zero-Install USB Edition · Auto-Admin UAC · Offline Qwen3.5 Vision · Live Web Search</p>
+        <p id="header-sub">Auto-Admin UAC · Meta Llama AI · Live Web Search · Allowlisted Repairs</p>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn-primary" id="btn-scan">▶ Run Full System &amp; Network Scan</button>
@@ -618,12 +605,13 @@
         <div class="console-topbar">
           <div class="console-title-wrap">
             <h2 style="margin:0;">JN AI Neural Console</h2>
-            <span class="llm-pill" id="llm-status">● Initializing USB Portable AI...</span>
+            <span class="llm-pill" id="llm-status">● Connecting AI Engine...</span>
           </div>
           <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
             <label style="font-size:12px; color:var(--accent); display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card2);">
               <input type="checkbox" id="chk-web-search" checked /> 🌐 Web Search
             </label>
+            <button class="btn-secondary" id="btn-download-llama" style="padding:6px 11px; font-size:12px;" title="Download Meta Llama 3.2 3B + llama-server (~2.0 GB) to run 100% locally without a USB drive">⬇ Download Llama</button>
             <button class="btn-secondary" id="btn-expand-chat" title="Toggle full-screen focus mode (Esc to exit)">⛶ Expand</button>
             <button class="btn-secondary" id="btn-new-chat">New Chat</button>
           </div>
@@ -631,17 +619,25 @@
 
         <div class="console-keybar">
           <select id="ai-mode">
-            <option value="auto">Auto (Key → USB Offline AI)</option>
-            <option value="local_llm">USB Portable AI (Offline Qwen3.5)</option>
+            <option value="auto" id="opt-auto">Auto (JN Cloud Llama → API Key)</option>
+            <option value="cloud_llama" id="opt-cloud-llama">JN Cloud AI — Meta Llama 3.1 (Free)</option>
+            <option value="local_llm" id="opt-local-llm" hidden>Local Llama (Offline)</option>
             <option value="gemini">Google Gemini / Vertex AI (Cloud)</option>
             <option value="openai">OpenAI ChatGPT / GPT-4o (Cloud)</option>
             <option value="claude">Anthropic Claude Sonnet (Cloud)</option>
           </select>
-          <input type="password" id="api-key" placeholder="API Key (Gemini / OpenAI / Claude)" />
+          <input type="password" id="api-key" placeholder="Optional API Key (Gemini / OpenAI / Claude)" />
           <button class="btn-primary" id="btn-verify-key" style="padding:7px 13px; font-size:12px;" title="Validate and connect API key">✓ Connect</button>
           <a id="btn-get-key" class="btn-secondary hidden" target="_blank" rel="noreferrer" style="padding:7px 11px; font-size:12px;" title="Open official API key page">🔑 Get Key ↗</a>
         </div>
         <div id="key-verify-banner" class="hidden" style="font-family:ui-monospace,monospace; font-size:12px; padding:7px 10px; border-radius:7px; margin-bottom:8px;"></div>
+        <div id="llama-dl-banner" class="hidden" style="font-family:ui-monospace,monospace; font-size:11.5px; padding:8px 11px; border-radius:8px; margin-bottom:8px; background:var(--accent-dim); border:1px solid var(--border-strong); color:var(--accent);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span id="llama-dl-text">Preparing download...</span>
+            <span id="llama-dl-pct" style="font-weight:800;">0%</span>
+          </div>
+          <div class="prog-bar" style="margin:6px 0 0; height:7px;"><div class="prog-fill" id="llama-dl-fill"></div></div>
+        </div>
 
         <div class="chat-messages" id="chat-box">
           <div class="neural-welcome" id="neural-welcome">
@@ -652,7 +648,7 @@
               <div class="neural-core-orb"></div>
             </div>
             <div class="welcome-title">How can JN AI secure or repair this machine?</div>
-            <div class="welcome-sub">100% Offline Qwen3.5 Vision · Live Web Search · Paste Screenshots (Cmd+V / Ctrl+V) or Drop PDFs</div>
+            <div class="welcome-sub" id="welcome-sub">Meta Llama Cloud AI · Live Web Search · Paste Screenshots (Cmd+V / Ctrl+V) or Drop PDFs</div>
             <div class="starter-grid">
               <button type="button" class="starter-card tilt-left quick-q" data-q="My friend thinks this PC has a virus or is very slow. Based on the scan, what should I fix first?">
                 <span class="starter-kicker">System Triage</span>
@@ -1281,78 +1277,58 @@
     });
     bindStarterCards();
 
-    function renderCloudStatus(c) {
-      if (!c) return;
-      const dot = document.getElementById("cloud-dot");
-      const msg = document.getElementById("cloud-msg");
-      const btnC = document.getElementById("btn-cloud-connect");
-      const btnD = document.getElementById("btn-cloud-disconnect");
-      if (c.connected) {
-        dot.textContent = "● LINKED";
-        dot.style.color = "var(--green)";
-        btnC.classList.add("hidden");
-        btnD.classList.remove("hidden");
-        msg.style.color = "var(--green)";
-        msg.textContent = `Connected · Remote jobs run: ${c.jobs_run || 0}` + (c.last_error ? ` (${c.last_error})` : "");
-      } else {
-        dot.textContent = "LOCAL";
-        dot.style.color = "var(--muted)";
-        btnC.classList.remove("hidden");
-        btnD.classList.add("hidden");
-        if (c.last_error) {
-          msg.style.color = "var(--red)";
-          msg.textContent = c.last_error;
+    // Local Meta Llama 3.2 1-Click Downloader
+    let llamaDlTimer = null;
+    function renderLlamaDownloadStatus(dl) {
+      const banner = document.getElementById("llama-dl-banner");
+      const btn = document.getElementById("btn-download-llama");
+      if (!dl || !banner) return;
+      if (dl.active) {
+        banner.classList.remove("hidden");
+        const mbInfo = dl.total_mb > 0 ? ` (${dl.downloaded_mb.toFixed(0)} / ${dl.total_mb.toFixed(0)} MB)` : "";
+        document.getElementById("llama-dl-text").textContent = `⬇ ${dl.phase}${mbInfo}`;
+        document.getElementById("llama-dl-pct").textContent = `${dl.percent || 0}%`;
+        document.getElementById("llama-dl-fill").style.width = `${Math.max(2, dl.percent || 0)}%`;
+        if (btn) { btn.disabled = true; btn.textContent = `⬇ Downloading ${dl.percent || 0}%`; }
+        if (!llamaDlTimer) {
+          llamaDlTimer = setTimeout(async () => {
+            llamaDlTimer = null;
+            try {
+              const res = await fetch("/api/llm/download");
+              if (res.ok) renderLlamaDownloadStatus(await res.json());
+            } catch {}
+          }, 1200);
         }
+      } else if (dl.error) {
+        banner.classList.remove("hidden");
+        banner.style.color = "var(--red)";
+        banner.style.borderColor = "rgba(248,113,113,0.45)";
+        document.getElementById("llama-dl-text").textContent = `✕ ${dl.error}`;
+        document.getElementById("llama-dl-pct").textContent = "ERR";
+        if (btn) { btn.disabled = false; btn.textContent = "⬇ Download Llama"; }
+      } else if (dl.done) {
+        banner.classList.remove("hidden");
+        banner.style.color = "var(--green)";
+        document.getElementById("llama-dl-text").textContent = `✓ ${dl.phase || "Local Meta Llama 3.2 Ready!"}`;
+        document.getElementById("llama-dl-pct").textContent = "100%";
+        document.getElementById("llama-dl-fill").style.width = "100%";
+        if (btn) btn.classList.add("hidden");
+        setTimeout(() => { banner.classList.add("hidden"); pollState(); }, 2500);
       }
     }
 
-    async function doCloudConnect() {
-      const btnC = document.getElementById("btn-cloud-connect");
-      const msg = document.getElementById("cloud-msg");
-      const urlVal = document.getElementById("cloud-url").value.trim();
-      const tokVal = document.getElementById("cloud-token").value.trim();
-      if (!tokVal) {
-        msg.style.color = "var(--amber)";
-        msg.textContent = "Paste your Cloud Sync Key from the portal first.";
-        return;
-      }
-      btnC.disabled = true;
-      btnC.textContent = "Syncing...";
-      msg.style.color = "var(--accent)";
-      msg.textContent = "Scanning & verifying Cloud Sync Key...";
+    document.getElementById("btn-download-llama")?.addEventListener("click", async () => {
+      if (!confirm("Download Meta Llama 3.2 3B + llama-server (~2.0 GB) to your machine (~/.jn-ai/LLM) so JN AI can also run 100% locally without a USB drive?")) return;
+      const banner = document.getElementById("llama-dl-banner");
+      banner.style.color = "var(--accent)";
+      banner.style.borderColor = "var(--border-strong)";
       try {
-        const res = await fetch("/api/cloud/connect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: urlVal, token: tokVal }),
-        });
-        const data = await res.json();
-        if (!data.ok) {
-          msg.style.color = "var(--red)";
-          msg.textContent = data.error || "Connection failed.";
-        } else {
-          renderCloudStatus(data.cloud);
-          pollState();
-        }
+        const res = await fetch("/api/llm/download", { method: "POST" });
+        if (res.ok) renderLlamaDownloadStatus(await res.json());
       } catch (err) {
-        msg.style.color = "var(--red)";
-        msg.textContent = err?.message || "Network error.";
-      } finally {
-        btnC.disabled = false;
-        btnC.textContent = "Connect Cloud";
+        banner.classList.remove("hidden");
+        document.getElementById("llama-dl-text").textContent = "✕ Could not start download: " + (err?.message || "error");
       }
-    }
-
-    document.getElementById("btn-cloud-connect").addEventListener("click", doCloudConnect);
-    document.getElementById("cloud-token").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); doCloudConnect(); }
-    });
-    document.getElementById("btn-cloud-disconnect").addEventListener("click", async () => {
-      const res = await fetch("/api/cloud/disconnect", { method: "POST" });
-      const data = await res.json();
-      document.getElementById("cloud-msg").style.color = "var(--muted)";
-      document.getElementById("cloud-msg").textContent = "Disconnected from Cloud Portal.";
-      renderCloudStatus(data.cloud);
     });
 
     async function pollState() {
@@ -1362,13 +1338,60 @@
       document.getElementById("side-admin").textContent = d.is_admin ? "ELEVATED" : "STANDARD";
       document.getElementById("side-admin").style.color = d.is_admin ? "var(--green)" : "var(--amber)";
       document.getElementById("side-net").textContent = d.online ? "ONLINE" : "OFFLINE";
-      if (d.cloud) renderCloudStatus(d.cloud);
-      if (d.local_llm) {
-        document.getElementById("llm-status").textContent = `● ${d.local_llm}`;
-        document.getElementById("llm-status").style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--accent)";
+
+      const cloudLinked = Boolean(d.cloud && d.cloud.connected);
+      const sideCloud = document.getElementById("side-cloud");
+      if (sideCloud) {
+        sideCloud.textContent = cloudLinked ? "LINKED" : "LOCAL";
+        sideCloud.style.color = cloudLinked ? "var(--green)" : "var(--muted)";
+      }
+
+      const pSrc = d.portable_llm?.source || "none";
+      const pStatus = d.portable_llm?.status || "not_found";
+      const hasLocalAI = Boolean(d.local_llm);
+      const isUSBMode = pSrc === "usb" && pStatus !== "not_found";
+
+      // Show USB/Local Offline option ONLY when running from pendrive or local Llama/Ollama is actually present!
+      const optLocal = document.getElementById("opt-local-llm");
+      const optAuto = document.getElementById("opt-auto");
+      const optCloud = document.getElementById("opt-cloud-llama");
+      const dlBtn = document.getElementById("btn-download-llama");
+      const headerSub = document.getElementById("header-sub");
+      const welcomeSub = document.getElementById("welcome-sub");
+
+      if (optCloud) optCloud.hidden = !cloudLinked;
+      if (hasLocalAI) {
+        if (optLocal) {
+          optLocal.hidden = false;
+          optLocal.textContent = isUSBMode ? "USB Offline AI (Pendrive)" : (d.local_llm || "Local Llama (Offline)");
+        }
+        if (optAuto) optAuto.textContent = isUSBMode ? "Auto (USB Offline AI → Cloud)" : "Auto (Local Llama → Cloud)";
+        if (dlBtn) dlBtn.classList.add("hidden");
+        if (isUSBMode && headerSub) headerSub.textContent = "USB Pendrive Edition · Auto-Admin UAC · Offline Qwen3.5 · Live Web Search";
+        if (isUSBMode && welcomeSub) welcomeSub.textContent = "100% Offline USB AI · Live Web Search · Paste Screenshots (Cmd+V / Ctrl+V) or Drop PDFs";
+      } else {
+        if (optLocal) optLocal.hidden = true;
+        if (optAuto) optAuto.textContent = cloudLinked ? "Auto (JN Cloud Llama → API Key)" : "Auto (API Key / Download Llama)";
+        if (dlBtn && !(d.llm_download && d.llm_download.active)) dlBtn.classList.remove("hidden");
+      }
+
+      const statusPill = document.getElementById("llm-status");
+      if (hasLocalAI) {
+        statusPill.textContent = `● ${d.local_llm}`;
+        statusPill.style.color = d.local_llm.includes("Loading") ? "var(--amber)" : "var(--accent)";
+      } else if (cloudLinked) {
+        statusPill.textContent = "● JN Cloud AI · Meta Llama 3.1 Ready";
+        statusPill.style.color = "var(--green)";
+      } else {
+        statusPill.textContent = "● Ready · API Key or Download Llama";
+        statusPill.style.color = "var(--accent2)";
+      }
+
+      if (d.llm_download && (d.llm_download.active || d.llm_download.done || d.llm_download.error)) {
+        renderLlamaDownloadStatus(d.llm_download);
       }
       if (d.report && !report) renderReport(d.report);
-      if (d.portable_llm && d.portable_llm.status === "starting") setTimeout(pollState, 2000);
+      if (pStatus === "starting" || (!cloudLinked && !report)) setTimeout(pollState, 2000);
     }
     // Interactive 3D tilt + specular sheen on Cyber Vault KPI cards
     document.querySelectorAll(".kpi").forEach((card) => {
