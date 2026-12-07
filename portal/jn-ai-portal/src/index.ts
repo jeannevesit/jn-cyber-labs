@@ -101,31 +101,31 @@ interface FleetHostRecord {
 const ARTIFACTS: Record<string, ArtifactMeta> = {
   "windows-x64": {
     id: "windows-x64",
-    key: "JN-AI.exe",
-    filename: "JN-AI.exe",
+    key: "PC-Mac-Fix-Windows.zip",
+    filename: "PC-Mac-Fix-Windows.zip",
     label: "PC & Mac Fix — Windows",
     platform: "Windows (Most PCs)",
-    notes: "Double-click to scan, clean junk, repair Windows registry/system files, and chat with AI. Zero installation required.",
+    notes: "Unzip and double-click PC-Mac-Fix.exe to scan, clean junk, repair Windows registry/system files, and chat with AI. Zero installation required.",
     tipLabel: 'First-time Windows notice (independent open-source build): click "More info" → "Run anyway".',
   },
   "windows-arm64": {
     id: "windows-arm64",
-    key: "JN-AI-ARM64.exe",
-    filename: "JN-AI-ARM64.exe",
+    key: "PC-Mac-Fix-Windows-ARM64.zip",
+    filename: "PC-Mac-Fix-Windows-ARM64.zip",
     label: "PC & Mac Fix — Windows ARM64",
     platform: "Windows ARM64",
-    notes: "Native version for Windows ARM64 laptops (Snapdragon Copilot+ PCs & Apple Silicon VMs). Double-click to run.",
+    notes: "Unzip and double-click PC-Mac-Fix-ARM64.exe on Snapdragon Copilot+ PCs & Apple Silicon VMs. Zero installation required.",
     tipLabel: 'First-time Windows notice (independent open-source build): click "More info" → "Run anyway".',
   },
   "macos-arm64": {
     id: "macos-arm64",
-    key: "JN-AI-macOS.zip",
-    filename: "JN-AI-macOS.zip",
+    key: "PC-Mac-Fix-macOS-AppleSilicon.zip",
+    filename: "PC-Mac-Fix-macOS-AppleSilicon.zip",
     label: "PC & Mac Fix — macOS Apple Silicon (ARM)",
     platform: "macOS Apple Silicon (ARM)",
     notes: "Unzip and double-click JN AI.app on M1 / M2 / M3 / M4 Macs. Or use the 1-Line Mac command in the first tab to skip Gatekeeper.",
     tipLabel: "First-time macOS notice: System Settings → Privacy & Security → Open Anyway, or run in Terminal:",
-    tipCmd: "xattr -dr com.apple.quarantine ~/Downloads/JN-AI-macOS",
+    tipCmd: "xattr -dr com.apple.quarantine ~/Downloads/PC-Mac-Fix-macOS-AppleSilicon",
   },
 };
 
@@ -3781,7 +3781,7 @@ export default {
       }
       console.log(JSON.stringify({ event: "artifact_download", artifact: meta.id }));
       const headers = new Headers();
-      headers.set("Content-Type", "application/octet-stream");
+      headers.set("Content-Type", meta.filename.endsWith(".zip") ? "application/zip" : "application/octet-stream");
       headers.set("Content-Disposition", `attachment; filename="${meta.filename}"`);
       if (metadata?.sizeBytes) headers.set("Content-Length", String(metadata.sizeBytes));
       if (metadata?.sha256) headers.set("X-Artifact-SHA256", metadata.sha256);

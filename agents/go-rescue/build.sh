@@ -55,26 +55,41 @@ cp -R "${APP_TMP}" "${OUT_DIR}/JN AI.app"
 xattr -cr "${OUT_DIR}/JN AI.app" 2>/dev/null || true
 rm -rf "${STAGE}"
 
-echo "4/4 Creating portable README..."
+echo "4/4 Creating portable README & ZIP release bundles..."
 cat > "${OUT_DIR}/README-JN-AI.txt" <<'TXT'
 ========================================================================
-JN AI — Portable Windows & macOS Security, Cleanup & Offline AI Suite
-Founded by Jean Neves · JN Cyber Labs
+PC & Mac Fix (JN AI) — Safe Security, Cleanup & AI Suite
+Founded by Jean Neves · JN Cyber Labs · https://ai.jeannevesit.com
 ========================================================================
 
-WINDOWS (ANY PC — 100% PORTABLE):
-1. Double-click "JN-AI.exe" (Standard x64 PCs)
-   or "JN-AI-ARM64.exe" (UTM Windows on Apple Silicon Mac).
-2. Accept the Windows UAC Administrator prompt ("Yes") so Firewall,
-   Defender, SMBv1, Temp Cleanup, and Winget fixes run elevated.
-3. Your browser opens automatically at http://127.0.0.1:8787
-4. Wait ~15 seconds for Qwen3.5-4B (2026) + Offline Vision to load from
-   the USB drive's LLM\ folder.
-5. Close the JN-AI console window before ejecting the USB drive.
+WINDOWS (ZERO-INSTALL):
+1. Extract the ZIP folder and double-click "PC-Mac-Fix.exe" (Windows)
+   or "PC-Mac-Fix-ARM64.exe" (Windows ARM64).
+2. If Windows SmartScreen prompts on first run (independent open-source
+   build), click "More info" -> "Run anyway".
+3. Accept the Administrator prompt ("Yes") so Firewall, Defender,
+   Registry Cleanup, DISM/SFC, and Winget updates can run cleanly.
+4. Your browser opens automatically at http://127.0.0.1:8787
 
-MACOS (DOUBLE-CLICK):
-- Double-click "JN AI.app" -> opens http://127.0.0.1:8787 with full
-  offline Qwen3.5-4B + Vision + free live Web Search!
+MACOS APPLE SILICON (M1 / M2 / M3 / M4):
+- Unzip and double-click "JN AI.app" -> opens http://127.0.0.1:8787
+- First-time macOS notice: System Settings -> Privacy & Security ->
+  Open Anyway (or use the 1-Line Mac command on https://ai.jeannevesit.com).
 TXT
+
+ZIP_STAGE="$(mktemp -d /tmp/jn-ai-zips.XXXXXX)"
+cp "${OUT_DIR}/JN-AI.exe" "${ZIP_STAGE}/PC-Mac-Fix.exe"
+cp "${OUT_DIR}/README-JN-AI.txt" "${ZIP_STAGE}/README-PC-Mac-Fix.txt"
+rm -f "${OUT_DIR}/PC-Mac-Fix-Windows.zip"
+(cd "${ZIP_STAGE}" && zip -q "${OUT_DIR}/PC-Mac-Fix-Windows.zip" "PC-Mac-Fix.exe" "README-PC-Mac-Fix.txt")
+
+rm -f "${ZIP_STAGE}/PC-Mac-Fix.exe"
+cp "${OUT_DIR}/JN-AI-ARM64.exe" "${ZIP_STAGE}/PC-Mac-Fix-ARM64.exe"
+rm -f "${OUT_DIR}/PC-Mac-Fix-Windows-ARM64.zip"
+(cd "${ZIP_STAGE}" && zip -q "${OUT_DIR}/PC-Mac-Fix-Windows-ARM64.zip" "PC-Mac-Fix-ARM64.exe" "README-PC-Mac-Fix.txt")
+rm -rf "${ZIP_STAGE}"
+
+rm -f "${OUT_DIR}/PC-Mac-Fix-macOS-AppleSilicon.zip" "${OUT_DIR}/JN-AI-macOS.zip"
+(cd "${OUT_DIR}" && zip -qr "${OUT_DIR}/PC-Mac-Fix-macOS-AppleSilicon.zip" "JN AI.app" "jn-ai-macos-arm64" "README-JN-AI.txt")
 
 ls -lh "${OUT_DIR}"
