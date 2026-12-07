@@ -1600,7 +1600,12 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <strong style="font-size:16px;">JN AI Assistant</strong>
             <span class="pill online">● Meta Llama 3.1 + Vision · Free &amp; Instant</span>
           </div>
-          <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
+          <div class="row" style="gap:8px;">
+            <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85);">
+              <input type="checkbox" id="portalWebSearch" checked /> 🌐 Web Search
+            </label>
+            <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
+          </div>
         </div>
 
         <div class="ai-messages" id="portalChatBox">
@@ -2501,14 +2506,29 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     function renderPortalMd(raw) {
       let safe = esc(raw);
       const blocks = [];
-      const fenceRe = new RegExp(P_BT + P_BT + P_BT + '[\\\\w-]*' + P_NL + '?([\\\\s\\\\S]*?)' + P_BT + P_BT + P_BT, 'g');
-      safe = safe.replace(fenceRe, (_, code) => {
+      const fence = P_BT + P_BT + P_BT;
+      let out = '';
+      let pos = 0;
+      while (pos < safe.length) {
+        const start = safe.indexOf(fence, pos);
+        if (start === -1) { out += safe.slice(pos); break; }
+        const end = safe.indexOf(fence, start + 3);
+        if (end === -1) { out += safe.slice(pos); break; }
+        out += safe.slice(pos, start);
+        let codeBody = safe.slice(start + 3, end);
+        const nlIdx = codeBody.indexOf(P_NL);
+        if (nlIdx !== -1 && nlIdx < 20 && !codeBody.slice(0, nlIdx).includes(' ')) {
+          codeBody = codeBody.slice(nlIdx + 1);
+        }
         const idx = blocks.length;
-        blocks.push('<pre><code>' + code.trim() + '</code></pre>');
-        return '@@PBLOCK_' + idx + '@@';
-      });
+        blocks.push('<pre><code>' + codeBody.trim() + '</code></pre>');
+        out += '@@PBLOCK_' + idx + '@@';
+        pos = end + 3;
+      }
+      safe = out;
+      // Inline code & bold with zero backslash regexes
       safe = safe.replace(new RegExp(P_BT + '([^' + P_BT + ']+)' + P_BT, 'g'), '<code>$1</code>');
-      safe = safe.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+      safe = safe.replace(/[*][*]([^*]+)[*][*]/g, '<strong>$1</strong>');
       safe = safe.split(P_NL).join('<br/>');
       blocks.forEach((h, i) => { safe = safe.replace('@@PBLOCK_' + i + '@@', h); });
       return safe;
@@ -2589,10 +2609,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           ...portalChatHistory.slice(-10),
           { role: 'user', content: userPrompt },
         ];
+        const webOn = Boolean(document.getElementById('portalWebSearch')?.checked);
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: msgs, image_data_url: imgCopy ? imgCopy.dataUrl : '' }),
+          body: JSON.stringify({ messages: msgs, web_search: webOn, image_data_url: imgCopy ? imgCopy.dataUrl : '' }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'AI request failed');
@@ -3014,7 +3035,7 @@ export default {
       if (!env.AI) {
         return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
       }
-      let body: { messages?: Array<{ role?: string; content?: string }>; image_data_url?: string };
+      let body: { messages?: Array<{ role?: string; content?: string }>; image_data_url?: string; web_search?: boolean };
       try {
         body = (await request.json()) as typeof body;
       } catch {
@@ -3031,10 +3052,37 @@ export default {
       if (userMsgs.length === 0) {
         return jsonResponse({ error: "Please enter a message." }, 400);
       }
+      let webContext = "";
+      if (body.web_search !== false) {
+        const lastUser = [...userMsgs].reverse().find((m) => m.role === "user");
+        if (lastUser && lastUser.content.length <= 400) {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 3500);
+            const ddg = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(lastUser.content), {
+              headers: { "User-Agent": "Mozilla/5.0 (compatible; JNAI/1.0)" },
+              signal: ctrl.signal,
+            });
+            clearTimeout(t);
+            if (ddg.ok) {
+              const htmlTxt = await ddg.text();
+              const matches = [...htmlTxt.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)]
+                .slice(0, 5)
+                .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim())
+                .filter(Boolean);
+              if (matches.length > 0) {
+                webContext = "\n\nLive Web Search Results (" + new Date().toISOString().slice(0, 10) + "):\n- " + matches.join("\n- ");
+              }
+            }
+          } catch {
+            // ignore search timeout
+          }
+        }
+      }
       const cleanMsgs = [
         {
           role: "system",
-          content: "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and coding assistant built into ai.jeannevesit.com. Be clear, accurate, concise, and strictly defensive.",
+          content: "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant built into ai.jeannevesit.com. Today's date is " + new Date().toISOString().slice(0, 10) + ". Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." + webContext,
         },
         ...userMsgs,
       ];
