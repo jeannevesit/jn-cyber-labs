@@ -1418,7 +1418,7 @@ function renderLoginPage(errorMessage = ""): Response {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1470,6 +1470,12 @@ function renderLoginPage(errorMessage = ""): Response {
     .err {
       background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.45);
       color: #F87171; padding: 9px 11px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px;
+    }
+    @media (max-width: 600px) {
+      body { padding: 14px; min-height: 100dvh; }
+      .box { padding: 22px 18px; border-radius: 16px; transform: none; }
+      h1 { font-size: 21px; }
+      input, button { font-size: 16px; min-height: 46px; }
     }
   </style>
 </head>
@@ -1537,7 +1543,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1799,6 +1805,63 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     .ai-composer-box { background: rgba(2, 8, 5, 0.94); border: 1px solid rgba(16,185,129,0.42); border-radius: 12px; padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
     .ai-composer-box:focus-within { border-color: #34D399; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
     .ai-composer-box textarea { width: 100%; min-height: 58px; max-height: 220px; resize: vertical; background: transparent; border: none; color: #E6F4ED; font-family: inherit; font-size: 13.5px; line-height: 1.5; outline: none; }
+
+    /* Mobile-First Responsive Polish (iPhone, Android, iPad) */
+    html, body { max-width: 100%; overflow-x: hidden; }
+    .card, .box-inner, .tip, .cmd, .check-row, .item { max-width: 100%; overflow-wrap: anywhere; }
+    @media (max-width: 768px) {
+      body { padding: 12px 10px 44px; min-height: 100dvh; }
+      .top { padding: 12px 14px; gap: 10px; margin-bottom: 12px; border-radius: 14px; }
+      .top > .row { width: 100%; }
+      .top > .row > button, .top > .row > form { flex: 1; }
+      .top > .row > form > button { width: 100%; }
+      .brand-shield { width: 32px; height: 32px; flex-shrink: 0; }
+      h1 { font-size: 18px; }
+      .kicker { font-size: 10px; }
+      .rain-toggle, .logout { min-height: 40px; font-size: 12px; padding: 8px 10px; text-align: center; }
+
+      /* Smooth horizontal scrollable native-style tab bar */
+      .tabs {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; gap: 7px; margin-bottom: 14px; padding-bottom: 2px;
+      }
+      .tabs::-webkit-scrollbar { display: none; }
+      .tab { flex: 0 0 auto; white-space: nowrap; padding: 10px 13px; font-size: 12.5px; min-height: 42px; }
+
+      /* Hero & Cards */
+      .hero-3d { padding: 18px 15px; border-radius: 16px; gap: 14px; margin-bottom: 14px; }
+      .hero-title { font-size: 22px; line-height: 1.22; }
+      .card { padding: 15px 14px; border-radius: 14px; }
+      .grid, .sub-grid, .threat-grid { grid-template-columns: 1fr !important; gap: 12px; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi { padding: 10px; }
+      .kpi .val { font-size: 17px; }
+
+      /* Prevent iOS Safari zoom on inputs & eliminate horizontal overflow */
+      .inp, select.inp, input, select, textarea {
+        min-width: 0 !important; width: 100% !important; font-size: 16px !important;
+      }
+      input[type="checkbox"] { width: auto !important; min-height: auto !important; }
+      .btn, .dl { min-height: 42px; font-size: 13px; }
+      .row { gap: 8px; }
+      .hero-3d .row > .btn { width: 100%; }
+      .check-row { flex-direction: column; align-items: flex-start !important; gap: 6px; }
+      .check-row > .row { flex-wrap: wrap !important; }
+      .item { flex-direction: column; align-items: stretch; gap: 8px; }
+      .item > .btn { align-self: flex-start; }
+
+      /* AI Assistant full-height mobile chat layout */
+      .ai-shell { height: calc(100dvh - 178px); min-height: 460px; padding: 12px !important; }
+      .ai-bubble { max-width: 94%; padding: 11px 13px; font-size: 14px; }
+      .ai-core { width: 76px; height: 76px; }
+      .ai-core-orb { width: 38px; height: 38px; }
+      .ai-starters { grid-template-columns: 1fr; }
+      .ai-composer-box textarea { min-height: 48px; }
+      .ai-composer .muted { display: none; }
+      .dropzone-3d { padding: 18px 12px; }
+      .verdict-title { font-size: 18px; }
+      .toast { left: 12px; right: 12px; bottom: 14px; text-align: center; }
+    }
   </style>
 </head>
 <body>
