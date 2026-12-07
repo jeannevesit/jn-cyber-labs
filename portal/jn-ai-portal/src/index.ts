@@ -16,13 +16,32 @@
 export interface Env {
   RELEASES_KV: KVNamespace;
   AI?: { run: (model: string, input: Record<string, unknown>) => Promise<unknown> };
-  PORTAL_PASSWORD: string;
+  PORTAL_PASSWORD?: string;
   SESSION_SECRET: string;
   AGENT_SYNC_TOKEN?: string;
   ADMIN_UPLOAD_TOKEN?: string;
   VIRUSTOTAL_API_KEY?: string;
   SERPER_API_KEY?: string;
   TAVILY_API_KEY?: string;
+  TURNSTILE_SITEKEY?: string;
+  TURNSTILE_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+}
+
+interface UserProfile {
+  provider: "google" | "microsoft";
+  email: string;
+  name: string;
+  picture?: string;
+  updated_at: string;
+}
+
+interface UserHistory {
+  chats: Array<{ q: string; a: string; model: string; at: string }>;
+  scans: Array<{ kind: string; target: string; verdict: string; at: string }>;
 }
 
 interface ArtifactMeta {
@@ -480,13 +499,134 @@ async function timingSafeStringEqual(a: string, b: string): Promise<boolean> {
   return crypto.subtle.timingSafeEqual(hashA, hashB);
 }
 
-async function signSessionToken(secret: string, expiresAt: number): Promise<{ token: string; sid: string }> {
-  const sidBytes = new Uint8Array(16);
-  crypto.getRandomValues(sidBytes);
-  const sid = Array.from(sidBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const GUEST_SESSION_TTL_SEC = 2 * 60 * 60;
+const USER_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
+const USER_DATA_TTL_SEC = 30 * 24 * 60 * 60;
+const OAUTH_STATE_COOKIE = "jn_oauth_state";
+const TURNSTILE_ALLOWED_HOSTNAMES = new Set(["ai.jeannevesit.com"]);
+
+async function signSessionToken(secret: string, expiresAt: number, fixedSid?: string): Promise<{ token: string; sid: string }> {
+  let sid = fixedSid ?? "";
+  if (!SAFE_SID_RE.test(sid)) {
+    const sidBytes = new Uint8Array(16);
+    crypto.getRandomValues(sidBytes);
+    sid = Array.from(sidBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
   const payload = `${expiresAt}.${sid}`;
   const sigHex = await hmacHex(secret, payload);
   return { token: `${payload}.${sigHex}`, sid };
+}
+
+async function deriveDeterministicUserSid(provider: string, sub: string): Promise<string> {
+  const hash = await sha256Hex(new TextEncoder().encode(`jn-user:${provider}:${sub}`));
+  return hash.slice(0, 32);
+}
+
+async function verifyTurnstileToken(
+  secret: string,
+  token: string,
+  remoteip: string,
+  expectedAction: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  if (!secret || typeof token !== "string" || token.length === 0 || token.length > 2048) {
+    return { ok: false, reason: "Missing verification token. Please complete the check and try again." };
+  }
+  let result: { success?: boolean; action?: string; hostname?: string; "error-codes"?: string[] };
+  try {
+    const body = new URLSearchParams({ secret, response: token });
+    if (remoteip) body.set("remoteip", remoteip);
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(10_000),
+      body,
+    });
+    if (!r.ok) return { ok: false, reason: "Bot verification service unavailable. Please retry." };
+    result = (await r.json()) as typeof result;
+  } catch {
+    return { ok: false, reason: "Verification timed out. Please retry." };
+  }
+  if (!result.success || result.action !== expectedAction || !TURNSTILE_ALLOWED_HOSTNAMES.has(String(result.hostname ?? ""))) {
+    return { ok: false, reason: "Verification failed. Please refresh and try again." };
+  }
+  return { ok: true };
+}
+
+async function getUserProfile(kv: KVNamespace, sid: string): Promise<UserProfile | null> {
+  try {
+    const raw = await kv.get(`user:${sid}:profile`);
+    return raw ? (JSON.parse(raw) as UserProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveUserProfile(kv: KVNamespace, sid: string, profile: UserProfile): Promise<void> {
+  await kv.put(`user:${sid}:profile`, JSON.stringify(profile), { expirationTtl: USER_DATA_TTL_SEC });
+}
+
+async function getUserHistory(kv: KVNamespace, sid: string): Promise<UserHistory> {
+  try {
+    const raw = await kv.get(`user:${sid}:history`);
+    if (!raw) return { chats: [], scans: [] };
+    const parsed = JSON.parse(raw) as Partial<UserHistory>;
+    return {
+      chats: Array.isArray(parsed.chats) ? parsed.chats.slice(0, 15) : [],
+      scans: Array.isArray(parsed.scans) ? parsed.scans.slice(0, 15) : [],
+    };
+  } catch {
+    return { chats: [], scans: [] };
+  }
+}
+
+async function appendUserChatHistory(kv: KVNamespace, sid: string, q: string, a: string, model: string): Promise<void> {
+  const profile = await getUserProfile(kv, sid);
+  if (!profile) return; // Guests NEVER persist data
+  const hist = await getUserHistory(kv, sid);
+  hist.chats.unshift({ q: q.slice(0, 240), a: a.slice(0, 480), model, at: new Date().toISOString() });
+  hist.chats = hist.chats.slice(0, 15);
+  await kv.put(`user:${sid}:history`, JSON.stringify(hist), { expirationTtl: USER_DATA_TTL_SEC });
+}
+
+async function appendUserScanHistory(kv: KVNamespace, sid: string, kind: string, target: string, verdict: string): Promise<void> {
+  const profile = await getUserProfile(kv, sid);
+  if (!profile) return; // Guests NEVER persist data
+  const hist = await getUserHistory(kv, sid);
+  hist.scans.unshift({ kind, target: target.slice(0, 180), verdict: verdict.slice(0, 80), at: new Date().toISOString() });
+  hist.scans = hist.scans.slice(0, 15);
+  await kv.put(`user:${sid}:history`, JSON.stringify(hist), { expirationTtl: USER_DATA_TTL_SEC });
+}
+
+async function createOAuthState(secret: string, provider: string): Promise<string> {
+  const nonceBytes = new Uint8Array(16);
+  crypto.getRandomValues(nonceBytes);
+  const nonce = Array.from(nonceBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const payload = `${provider}.${nonce}`;
+  const sig = await hmacHex(secret, payload);
+  return `${payload}.${sig}`;
+}
+
+function getCookieValue(request: Request, name: string): string {
+  const cookieHeader = request.headers.get("Cookie") ?? "";
+  const match = cookieHeader.split(";").map((p) => p.trim()).find((p) => p.startsWith(`${name}=`));
+  return match ? match.slice(name.length + 1) : "";
+}
+
+async function verifyOAuthState(secret: string, provider: string, state: string, cookieVal: string): Promise<boolean> {
+  if (!state || !cookieVal || !(await timingSafeStringEqual(state, cookieVal))) return false;
+  const parts = state.split(".");
+  if (parts.length !== 3 || parts[0] !== provider) return false;
+  const expectedSig = await hmacHex(secret, `${parts[0]}.${parts[1]}`);
+  return timingSafeStringEqual(parts[2], expectedSig);
+}
+
+function decodeJwtPayload(jwt: string): Record<string, unknown> {
+  const parts = jwt.split(".");
+  if (parts.length < 2) return {};
+  const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+  const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+  const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
 }
 
 async function verifySessionCookie(request: Request, secret: string): Promise<{ sid: string; exp: number } | null> {
@@ -594,8 +734,8 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
-      : "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none';",
+      ? "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
+      : "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
 }
@@ -1412,14 +1552,21 @@ async function runUrlThreatScan(rawInput: string, vtApiKey: string) {
   };
 }
 
-function renderLoginPage(errorMessage = ""): Response {
+function renderLoginPage(env: Env, errorMessage = ""): Response {
   const errHtml = errorMessage ? `<div class="err">${escapeHtml(errorMessage)}</div>` : "";
+  const sitekey = escapeHtml(String(env.TURNSTILE_SITEKEY ?? "").trim());
+  const googleReady = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+  const msReady = Boolean(env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET);
+  const turnstileScript = sitekey ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : "";
+  const turnstileBox = sitekey
+    ? `<div class="ts-wrap"><div class="cf-turnstile" data-sitekey="${sitekey}" data-action="guest_enter" data-theme="dark"></div></div>`
+    : "";
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#03100A" />
+  <meta name="theme-color" content="#070B09" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -1430,88 +1577,137 @@ function renderLoginPage(errorMessage = ""): Response {
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  ${turnstileScript}
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-      background: radial-gradient(circle at 50% 0%, #0A2E20 0%, #03100A 52%, #010503 100%);
-      color: #E6F4ED; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
-      overflow: hidden; perspective: 1200px;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 50% 0%, #0A241A 0%, #070B09 50%, #040706 100%);
+      color: #F8FAFC; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+      overflow-x: hidden; -webkit-font-smoothing: antialiased;
     }
     .grid-bg {
       position: fixed; inset: 0; pointer-events: none; z-index: 0;
       background-image:
-        linear-gradient(rgba(16,185,129,0.06) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(16,185,129,0.06) 1px, transparent 1px);
+        linear-gradient(rgba(16,185,129,0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16,185,129,0.045) 1px, transparent 1px);
       background-size: 46px 46px;
       mask-image: radial-gradient(circle at 50% 45%, black 20%, transparent 78%);
     }
     .orb {
       position: fixed; width: 460px; height: 460px; border-radius: 50%; filter: blur(110px);
-      pointer-events: none; z-index: 0; opacity: 0.22;
+      pointer-events: none; z-index: 0; opacity: 0.18;
       background: radial-gradient(circle, #10B981, transparent 70%);
       top: -120px; right: -80px;
     }
     .box {
-      position: relative; z-index: 2; width: 100%; max-width: 420px;
-      background: linear-gradient(155deg, rgba(11, 36, 25, 0.88), rgba(4, 16, 11, 0.94));
+      position: relative; z-index: 2; width: 100%; max-width: 440px;
+      background: rgba(11, 16, 14, 0.92);
       backdrop-filter: blur(20px);
-      border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 20px; padding: 30px;
-      box-shadow: 0 28px 65px rgba(0, 0, 0, 0.7), 0 0 42px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(52, 211, 153, 0.28);
-      transform: rotateX(2deg); transition: transform 0.25s ease, box-shadow 0.25s ease;
+      border: 1px solid rgba(16, 185, 129, 0.32); border-radius: 20px; padding: 28px;
+      box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65), 0 0 40px rgba(16, 185, 129, 0.12), inset 0 1px 0 rgba(52, 211, 153, 0.22);
     }
-    .box:hover { transform: rotateX(0deg) translateY(-3px); box-shadow: 0 32px 72px rgba(0,0,0,0.75), 0 0 54px rgba(16,185,129,0.24); }
-    .shield { width: 42px; height: 42px; margin-bottom: 14px; filter: drop-shadow(0 0 14px rgba(16,185,129,0.45)); }
-    .kicker { font-family: ui-monospace, monospace; font-size: 11px; color: #34D399; letter-spacing: 1.2px; margin-bottom: 6px; }
-    h1 { font-size: 24px; margin-bottom: 8px; letter-spacing: -0.3px; }
-    p { font-size: 13px; color: #8AB09B; margin-bottom: 20px; line-height: 1.55; }
-    input {
-      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(16, 185, 129, 0.35);
-      background: rgba(2, 7, 5, 0.9); color: #E6F4ED; font-size: 14px; margin-bottom: 14px; outline: none;
-    }
-    input:focus { border-color: #34D399; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2); }
-    button {
-      width: 100%; padding: 12px; border-radius: 10px; border: none;
+    .shield { width: 44px; height: 44px; margin-bottom: 12px; filter: drop-shadow(0 0 14px rgba(16,185,129,0.45)); }
+    .kicker { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; color: #34D399; letter-spacing: 1px; margin-bottom: 6px; }
+    h1 { font-family: "Plus Jakarta Sans", "Inter", sans-serif; font-size: 24px; margin-bottom: 8px; letter-spacing: -0.02em; color: #F8FAFC; }
+    p { font-size: 14px; color: #CBD5E1; margin-bottom: 18px; line-height: 1.55; }
+    .ts-wrap { display: flex; justify-content: center; margin-bottom: 14px; min-height: 66px; }
+    .btn-primary {
+      width: 100%; padding: 13px 16px; border-radius: 11px; border: none;
       background: linear-gradient(135deg, #10B981, #34D399);
-      color: #02110A; font-weight: 800; font-size: 14px; cursor: pointer;
-      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.32);
+      color: #02110A; font-weight: 800; font-size: 15px; cursor: pointer;
+      box-shadow: 0 10px 26px rgba(16, 185, 129, 0.28); transition: transform 0.15s ease, filter 0.15s ease;
     }
-    button:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .btn-primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .divider {
+      display: flex; align-items: center; gap: 10px; margin: 18px 0 14px;
+      font-size: 12px; color: #94A3B8; text-align: center;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: rgba(148, 163, 184, 0.22); }
+    .oauth-stack { display: flex; flex-direction: column; gap: 10px; }
+    .btn-oauth {
+      width: 100%; padding: 12px 14px; border-radius: 11px; text-decoration: none;
+      background: rgba(255, 255, 255, 0.05); color: #F8FAFC; border: 1px solid rgba(148, 163, 184, 0.28);
+      font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 10px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-oauth:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(52, 211, 153, 0.55); }
+    .badge-soon { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); color: #CBD5E1; font-family: "JetBrains Mono", monospace; }
+    .compare {
+      margin-top: 16px; padding: 11px 12px; border-radius: 11px;
+      background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.2);
+      font-size: 12px; color: #94A3B8; line-height: 1.5;
+    }
+    .compare strong { color: #E2E8F0; }
     .err {
       background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.45);
-      color: #F87171; padding: 9px 11px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px;
+      color: #FCA5A5; padding: 10px 12px; border-radius: 9px; font-size: 13px; margin-bottom: 14px;
     }
     @media (max-width: 600px) {
       body { padding: 14px; min-height: 100dvh; }
-      .box { padding: 22px 18px; border-radius: 16px; transform: none; }
+      .box { padding: 22px 18px; border-radius: 16px; }
       h1 { font-size: 21px; }
-      input, button { font-size: 16px; min-height: 46px; }
+      .btn-primary, .btn-oauth { font-size: 15px; min-height: 48px; }
     }
   </style>
 </head>
 <body>
   <div class="grid-bg"></div>
   <div class="orb"></div>
-  <form class="box" method="POST" action="/login">
+  <div class="box">
     <svg class="shield" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
       <path d="M18 3L5 8.5V17.5C5 25.4 10.6 31.8 18 34C25.4 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#0B2419" stroke="#10B981" stroke-width="2"/>
       <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div class="kicker">// JN CYBER LABS · PRIVATE ACCESS</div>
+    <div class="kicker">// JN CYBER LABS · FREE SECURITY &amp; AI HUB</div>
     <h1>JN AI — Security &amp; AI Hub</h1>
-    <p>Private PC/Mac scanner, built-in Meta Llama AI assistant, app downloads, and website &amp; virus scanner. Enter your password to start a private session.</p>
+    <p>Scam &amp; phishing camera detector, safe QR scanner, private password breach check, website auditor, and built-in free AI assistant.</p>
     ${errHtml}
-    <input type="password" name="password" placeholder="Access password" required autofocus />
-    <button type="submit">Unlock Private Session</button>
-  </form>
+    <form method="POST" action="/auth/guest">
+      ${turnstileBox}
+      <button class="btn-primary" type="submit">🛡️ Enter Free (No Account Needed)</button>
+    </form>
+
+    <div class="divider">or sign in to save history &amp; sync devices</div>
+
+    <div class="oauth-stack">
+      <a class="btn-oauth" href="/auth/google">
+        <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12S6.7 21.6 12 21.6c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"/></svg>
+        <span>Continue with Google</span>
+        ${googleReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
+      </a>
+      <a class="btn-oauth" href="/auth/microsoft">
+        <svg width="18" height="18" viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" fill="#F25022"/><rect x="13" y="2" width="9" height="9" fill="#7FBA00"/><rect x="2" y="13" width="9" height="9" fill="#00A4EF"/><rect x="13" y="13" width="9" height="9" fill="#FFB900"/></svg>
+        <span>Continue with Microsoft</span>
+        ${msReady ? "" : '<span class="badge-soon">Ready for Keys</span>'}
+      </a>
+    </div>
+
+    <div class="compare">
+      <div><strong>👤 Guest Mode:</strong> Zero data saved · isolated session · protected by Cloudflare Turnstile.</div>
+      <div><strong>🔑 Personal Account:</strong> 7-day session · synced AI &amp; scan history · 1-click wipe anytime.</div>
+    </div>
+  </div>
 </body>
 </html>`;
-  return new Response(html, { status: errorMessage ? 401 : 200, headers: securityHeaders() });
+  return new Response(html, { status: errorMessage ? 403 : 200, headers: securityHeaders() });
 }
 
 async function renderCommandCenterPage(env: Env, origin: string, session: { sid: string; exp: number }): Promise<Response> {
-  const metaMap = await getArtifactMetaMap(env.RELEASES_KV);
+  const [metaMap, userProfile] = await Promise.all([
+    getArtifactMetaMap(env.RELEASES_KV),
+    getUserProfile(env.RELEASES_KV, session.sid),
+  ]);
+  const accountKicker = userProfile
+    ? `// SIGNED IN · ${escapeHtml(userProfile.name || userProfile.email)} (${userProfile.provider.toUpperCase()})`
+    : "// JN CYBER LABS · GUEST SESSION (ZERO DATA SAVED)";
+  const accountBtns = userProfile
+    ? `<button class="rain-toggle" id="btnMyHistory" type="button" onclick="openAccountHistory()">🗂️ My History</button>`
+    : (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
+      ? `<a class="rain-toggle" href="/auth/google" style="text-decoration:none;">🔑 Sign In</a>`
+      : "";
+  const logoutLabel = userProfile ? "Sign Out" : "🔒 End Session";
 
   const cards = Object.values(ARTIFACTS)
     .map((a) => {
@@ -2061,17 +2257,19 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           <path d="M13 18.5L16.5 22L23.5 14" stroke="#34D399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div>
-          <div class="kicker">// JN CYBER LABS · PRIVATE SESSION</div>
+          <div class="kicker">${accountKicker}</div>
           <h1>JN AI — Security &amp; AI Hub</h1>
         </div>
       </div>
       <div class="row" style="gap:8px;">
+        ${accountBtns}
         <button class="rain-toggle" id="btnInstallPwa" type="button" onclick="installPwaApp()" style="display:none; border-color:rgba(16,185,129,0.55); color:#34D399;">📲 Install App</button>
         <button class="rain-toggle" id="btnThemeMode" type="button" onclick="toggleThemeMode()">☀️ Light</button>
         <button class="rain-toggle" id="btnMatrixRain" type="button" onclick="toggleMatrixRain()">Matrix Rain: ON</button>
-        <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
+        <form method="POST" action="/logout"><button class="logout" type="submit">${logoutLabel}</button></form>
       </div>
     </div>
+    <div id="accountHistoryDrawer" class="card" style="display:none; margin-bottom:16px;"></div>
 
     <div class="tabs">
       <button class="tab active" data-tab="fleet">🖥️ Scan My PC / Mac</button>
@@ -3884,6 +4082,56 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       navigator.clipboard?.writeText(val).then(() => showToast('Strong password copied!'));
     }
 
+    function closeAccountHistory() {
+      const box = document.getElementById('accountHistoryDrawer');
+      if (box) box.style.display = 'none';
+    }
+
+    async function openAccountHistory() {
+      const box = document.getElementById('accountHistoryDrawer');
+      if (!box) return;
+      if (box.style.display === 'block') { box.style.display = 'none'; return; }
+      box.style.display = 'block';
+      box.innerHTML = '<div class="muted">Loading your saved account history…</div>';
+      try {
+        const res = await fetch('/api/account/history');
+        const d = await res.json();
+        if (!res.ok || !d.signed_in) {
+          box.innerHTML = '<div class="muted">Sign in with Google or Microsoft to sync your AI chats and security scans across devices.</div>';
+          return;
+        }
+        const chatsHtml = (d.chats || []).length
+          ? d.chats.map((c) => '<div class="item"><div><strong>' + esc(c.q) + '</strong><div class="muted" style="margin-top:3px;">' + esc(c.a.slice(0, 160)) + (c.a.length > 160 ? '…' : '') + '</div></div><span class="pill low">' + esc(c.model) + '</span></div>').join('')
+          : '<div class="muted">No saved AI chats yet (photos &amp; passwords are never stored).</div>';
+        const scansHtml = (d.scans || []).length
+          ? d.scans.map((s) => '<div class="item"><div><strong>' + esc(s.target) + '</strong> <span class="muted">(' + esc(s.kind) + ')</span></div><span class="pill online">' + esc(s.verdict) + '</span></div>').join('')
+          : '<div class="muted">No saved security scans yet.</div>';
+        box.innerHTML =
+          '<div class="row" style="justify-content:space-between; margin-bottom:10px;">' +
+            '<div><div class="plat">🔑 SYNCED PERSONAL ACCOUNT</div><div class="title">' + esc(d.profile?.name || d.profile?.email || 'My Account') + '</div></div>' +
+            '<div class="row" style="gap:8px;"><button class="btn danger sm" type="button" onclick="wipeAccountHistory()">🗑️ Wipe My Data</button><button class="btn sec sm" type="button" onclick="closeAccountHistory()">✕ Close</button></div>' +
+          '</div>' +
+          '<div class="sub-grid">' +
+            '<div class="box-inner"><h3>Recent AI Chats</h3>' + chatsHtml + '</div>' +
+            '<div class="box-inner"><h3>Recent Security Scans</h3>' + scansHtml + '</div>' +
+          '</div>';
+      } catch (e) {
+        box.innerHTML = '<div class="muted" style="color:#F87171;">Could not load history: ' + esc(e.message) + '</div>';
+      }
+    }
+
+    async function wipeAccountHistory() {
+      if (!confirm('Delete all your saved AI chat history, scan history, and connected PC records?')) return;
+      try {
+        await fetch('/api/account/clear', { method: 'POST' });
+        showToast('All your saved account data was permanently wiped.');
+        const box = document.getElementById('accountHistoryDrawer');
+        if (box) box.style.display = 'none';
+      } catch {
+        showToast('Could not wipe data.');
+      }
+    }
+
     async function runNetworkXray() {
       const btn = document.getElementById('btnNetXray');
       const out = document.getElementById('netXrayOut');
@@ -4228,44 +4476,200 @@ export default {
       });
     }
 
-    // 3. Operator Portal Authentication (PORTAL_PASSWORD + isolated per-session signed cookie)
-    if (!env.PORTAL_PASSWORD || !env.SESSION_SECRET) {
+    // 3. Hybrid Authentication (Cloudflare Turnstile Guest Mode + Google & Microsoft OAuth + Emergency Admin)
+    if (!env.SESSION_SECRET) {
       console.error(JSON.stringify({ event: "misconfigured_secrets" }));
-      return new Response("Portal password is being configured. Please check back shortly.", {
+      return new Response("Portal session secret is being configured. Please check back shortly.", {
         status: 503,
         headers: securityHeaders("text/plain; charset=utf-8"),
       });
     }
 
-    if (url.pathname === "/login" && request.method === "POST") {
+    if (url.pathname === "/auth/guest" && request.method === "POST") {
       let form: FormData;
       try {
         form = await request.formData();
       } catch {
-        return renderLoginPage("Invalid form submission.");
+        return renderLoginPage(env, "Invalid request. Please try again.");
+      }
+      if (env.TURNSTILE_SECRET) {
+        const tsToken = String(form.get("cf-turnstile-response") ?? "");
+        const clientIp = request.headers.get("CF-Connecting-IP") || "";
+        const verify = await verifyTurnstileToken(env.TURNSTILE_SECRET, tsToken, clientIp, "guest_enter");
+        if (!verify.ok) {
+          return renderLoginPage(env, verify.reason || "Human verification failed. Please retry.");
+        }
+      }
+      const exp = Math.floor(Date.now() / 1000) + GUEST_SESSION_TTL_SEC;
+      const { token } = await signSessionToken(env.SESSION_SECRET, exp);
+      const cookie = `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=${GUEST_SESSION_TTL_SEC}`;
+      return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": cookie } });
+    }
+
+    if (url.pathname === "/auth/google" && request.method === "GET") {
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+        return renderLoginPage(env, "Google Sign-In is ready on the server — add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Cloudflare Secrets to activate it.");
+      }
+      const state = await createOAuthState(env.SESSION_SECRET, "google");
+      const redirectUri = `${url.origin}/auth/google/callback`;
+      const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      authUrl.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
+      authUrl.searchParams.set("redirect_uri", redirectUri);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("scope", "openid email profile");
+      authUrl.searchParams.set("state", state);
+      authUrl.searchParams.set("prompt", "select_account");
+      const stateCookie = `${OAUTH_STATE_COOKIE}=${state}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=600`;
+      return new Response(null, { status: 302, headers: { Location: authUrl.toString(), "Set-Cookie": stateCookie } });
+    }
+
+    if (url.pathname === "/auth/google/callback" && request.method === "GET") {
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+        return renderLoginPage(env, "Google Sign-In is not configured yet.");
+      }
+      const code = url.searchParams.get("code") ?? "";
+      const state = url.searchParams.get("state") ?? "";
+      const stateCookie = getCookieValue(request, OAUTH_STATE_COOKIE);
+      if (!code || !(await verifyOAuthState(env.SESSION_SECRET, "google", state, stateCookie))) {
+        return renderLoginPage(env, "Google sign-in session expired. Please try again.");
+      }
+      try {
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: env.GOOGLE_CLIENT_ID,
+            client_secret: env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: `${url.origin}/auth/google/callback`,
+            grant_type: "authorization_code",
+          }),
+        });
+        const tok = (await tokenRes.json()) as { access_token?: string };
+        if (!tokenRes.ok || !tok.access_token) throw new Error("Token exchange failed");
+        const uiRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${tok.access_token}` },
+        });
+        const ui = (await uiRes.json()) as { sub?: string; email?: string; name?: string; picture?: string };
+        if (!uiRes.ok || !ui.sub) throw new Error("User profile fetch failed");
+        const userSid = await deriveDeterministicUserSid("google", ui.sub);
+        await saveUserProfile(env.RELEASES_KV, userSid, {
+          provider: "google",
+          email: String(ui.email ?? ""),
+          name: String(ui.name ?? ui.email ?? "Google User"),
+          picture: ui.picture ? String(ui.picture) : undefined,
+          updated_at: new Date().toISOString(),
+        });
+        const exp = Math.floor(Date.now() / 1000) + USER_SESSION_TTL_SEC;
+        const { token } = await signSessionToken(env.SESSION_SECRET, exp, userSid);
+        const headers = new Headers({ Location: "/" });
+        headers.append("Set-Cookie", `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=${USER_SESSION_TTL_SEC}`);
+        headers.append("Set-Cookie", `${OAUTH_STATE_COOKIE}=; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=0`);
+        return new Response(null, { status: 303, headers });
+      } catch {
+        return renderLoginPage(env, "Could not complete Google Sign-In. Please try again.");
+      }
+    }
+
+    if (url.pathname === "/auth/microsoft" && request.method === "GET") {
+      if (!env.MICROSOFT_CLIENT_ID || !env.MICROSOFT_CLIENT_SECRET) {
+        return renderLoginPage(env, "Microsoft Sign-In is ready on the server — add MICROSOFT_CLIENT_ID & MICROSOFT_CLIENT_SECRET in Cloudflare Secrets to activate it.");
+      }
+      const state = await createOAuthState(env.SESSION_SECRET, "microsoft");
+      const redirectUri = `${url.origin}/auth/microsoft/callback`;
+      const authUrl = new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      authUrl.searchParams.set("client_id", env.MICROSOFT_CLIENT_ID);
+      authUrl.searchParams.set("redirect_uri", redirectUri);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("scope", "openid email profile User.Read");
+      authUrl.searchParams.set("state", state);
+      authUrl.searchParams.set("prompt", "select_account");
+      const stateCookie = `${OAUTH_STATE_COOKIE}=${state}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=600`;
+      return new Response(null, { status: 302, headers: { Location: authUrl.toString(), "Set-Cookie": stateCookie } });
+    }
+
+    if (url.pathname === "/auth/microsoft/callback" && request.method === "GET") {
+      if (!env.MICROSOFT_CLIENT_ID || !env.MICROSOFT_CLIENT_SECRET) {
+        return renderLoginPage(env, "Microsoft Sign-In is not configured yet.");
+      }
+      const code = url.searchParams.get("code") ?? "";
+      const state = url.searchParams.get("state") ?? "";
+      const stateCookie = getCookieValue(request, OAUTH_STATE_COOKIE);
+      if (!code || !(await verifyOAuthState(env.SESSION_SECRET, "microsoft", state, stateCookie))) {
+        return renderLoginPage(env, "Microsoft sign-in session expired. Please try again.");
+      }
+      try {
+        const tokenRes = await fetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: env.MICROSOFT_CLIENT_ID,
+            client_secret: env.MICROSOFT_CLIENT_SECRET,
+            redirect_uri: `${url.origin}/auth/microsoft/callback`,
+            grant_type: "authorization_code",
+            scope: "openid email profile User.Read",
+          }),
+        });
+        const tok = (await tokenRes.json()) as { id_token?: string; access_token?: string };
+        if (!tokenRes.ok || (!tok.id_token && !tok.access_token)) throw new Error("MS token exchange failed");
+        const claims = tok.id_token ? decodeJwtPayload(tok.id_token) : {};
+        const sub = String(claims.oid || claims.sub || "");
+        if (!sub) throw new Error("Missing Microsoft user ID");
+        const email = String(claims.email || claims.preferred_username || "");
+        const name = String(claims.name || email || "Microsoft User");
+        const userSid = await deriveDeterministicUserSid("microsoft", sub);
+        await saveUserProfile(env.RELEASES_KV, userSid, {
+          provider: "microsoft",
+          email,
+          name,
+          updated_at: new Date().toISOString(),
+        });
+        const exp = Math.floor(Date.now() / 1000) + USER_SESSION_TTL_SEC;
+        const { token } = await signSessionToken(env.SESSION_SECRET, exp, userSid);
+        const headers = new Headers({ Location: "/" });
+        headers.append("Set-Cookie", `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=${USER_SESSION_TTL_SEC}`);
+        headers.append("Set-Cookie", `${OAUTH_STATE_COOKIE}=; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=0`);
+        return new Response(null, { status: 303, headers });
+      } catch {
+        return renderLoginPage(env, "Could not complete Microsoft Sign-In. Please try again.");
+      }
+    }
+
+    if (url.pathname === "/login" && request.method === "POST") {
+      if (!env.PORTAL_PASSWORD) {
+        return renderLoginPage(env, "Please use Guest Access or Sign In with Google/Microsoft.");
+      }
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return renderLoginPage(env, "Invalid form submission.");
       }
       const provided = String(form.get("password") ?? "");
       if (!(await timingSafeStringEqual(provided, env.PORTAL_PASSWORD))) {
         console.warn(JSON.stringify({ event: "login_failed", ip: request.headers.get("CF-Connecting-IP") }));
-        return renderLoginPage("Invalid password.");
+        return renderLoginPage(env, "Invalid credentials.");
       }
       const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
       const { token } = await signSessionToken(env.SESSION_SECRET, exp);
-      const cookie = `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SEC}`;
-      console.log(JSON.stringify({ event: "login_success" }));
+      const cookie = `${COOKIE_NAME}=${token}; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_SEC}`;
       return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": cookie } });
     }
 
     if (url.pathname === "/logout" && request.method === "POST") {
       const existingSession = await verifySessionCookie(request, env.SESSION_SECRET);
       if (existingSession) {
-        await purgeSessionFleet(env.RELEASES_KV, existingSession.sid);
+        const existingProfile = await getUserProfile(env.RELEASES_KV, existingSession.sid);
+        if (!existingProfile) {
+          await purgeSessionFleet(env.RELEASES_KV, existingSession.sid);
+        }
       }
       return new Response(null, {
         status: 303,
         headers: {
           Location: "/",
-          "Set-Cookie": `${COOKIE_NAME}=; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=0`,
+          "Set-Cookie": `${COOKIE_NAME}=; HttpOnly; ${isHttps ? "Secure; " : ""}SameSite=Lax; Path=/; Max-Age=0`,
         },
       });
     }
@@ -4275,9 +4679,26 @@ export default {
       if (url.pathname.startsWith("/download/") || url.pathname.startsWith("/api/")) {
         return jsonResponse({ error: "Authentication required" }, 401);
       }
-      return renderLoginPage();
+      return renderLoginPage(env);
     }
     const sid = session.sid;
+
+    if (url.pathname === "/api/account/history" && request.method === "GET") {
+      const profile = await getUserProfile(env.RELEASES_KV, sid);
+      if (!profile) {
+        return jsonResponse({ ok: true, signed_in: false, profile: null, chats: [], scans: [] });
+      }
+      const hist = await getUserHistory(env.RELEASES_KV, sid);
+      return jsonResponse({ ok: true, signed_in: true, profile, chats: hist.chats, scans: hist.scans });
+    }
+
+    if (url.pathname === "/api/account/clear" && request.method === "POST") {
+      await Promise.all([
+        env.RELEASES_KV.delete(`user:${sid}:history`),
+        purgeSessionFleet(env.RELEASES_KV, sid),
+      ]);
+      return jsonResponse({ ok: true, cleared: true });
+    }
 
     // 4. Operator Dashboard & Session-Isolated API Routes
     if (url.pathname === "/" && request.method === "GET") {
@@ -4581,6 +5002,10 @@ export default {
       try {
         const out = await runCloudflareFreeAI(env.AI, aiProvider, cleanMsgs, imageDataUrl);
         const modelLabel = rl.autoDowngraded ? `${out.label} (Auto-Fast)` : out.label;
+        const lastUserText = userMsgs[userMsgs.length - 1]?.content ?? "";
+        if (!imageDataUrl && lastUserText) {
+          await appendUserChatHistory(env.RELEASES_KV, sid, lastUserText, out.answer, modelLabel);
+        }
         return jsonResponse({
           ok: true,
           model: modelLabel,
@@ -4606,6 +5031,7 @@ export default {
       }
       try {
         const result = await runOnlineWebScan(String(body.target ?? ""));
+        await appendUserScanHistory(env.RELEASES_KV, sid, "Website Audit", String(body.target ?? ""), `Grade ${result.grade} (${result.score}/100)`);
         return jsonResponse(result);
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Scan failed" }, 400);
