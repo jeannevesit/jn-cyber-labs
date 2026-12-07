@@ -204,33 +204,59 @@ async function runCloudflareFreeAI(
 }
 
 // FinOps Scale Controls: Per-session sliding-window rate limits (0 KV reads/writes!)
-const CHAT_LIMIT_PER_HOUR = 25;
-const SEARCH_LIMIT_PER_HOUR = 10;
+// 100 free msgs/hr total: first 25 on flagship models (70B/32B/26B), then smooth auto-downgrade to Llama 3.1 8B Fast!
+const CHAT_PRO_LIMIT_PER_HOUR = 25;
+const CHAT_LIMIT_PER_HOUR = 100;
+const SEARCH_LIMIT_PER_HOUR = 12;
 const SEARCH_CACHE_TTL_SEC = 1800; // 30 minutes Edge Cache
-const sessionRateWindows = new Map<string, { chatTs: number[]; searchTs: number[] }>();
+const sessionRateWindows = new Map<string, { chatTs: number[]; proTs: number[]; searchTs: number[] }>();
 
-function checkAndRecordRateLimit(sid: string, kind: "chat" | "search"): { allowed: boolean; remaining: number; limit: number; retryAfterSec: number } {
+function checkAndRecordRateLimit(
+  sid: string,
+  kind: "chat" | "search",
+  wantsPro = false,
+): { allowed: boolean; remaining: number; limit: number; proRemaining: number; autoDowngraded: boolean; retryAfterSec: number } {
   const now = Date.now();
   const windowMs = 60 * 60 * 1000;
   const limit = kind === "chat" ? CHAT_LIMIT_PER_HOUR : SEARCH_LIMIT_PER_HOUR;
   let rec = sessionRateWindows.get(sid);
   if (!rec) {
     if (sessionRateWindows.size > 2000) sessionRateWindows.clear();
-    rec = { chatTs: [], searchTs: [] };
+    rec = { chatTs: [], proTs: [], searchTs: [] };
     sessionRateWindows.set(sid, rec);
   }
-  const arr = kind === "chat" ? rec.chatTs : rec.searchTs;
-  const recent = arr.filter((t) => now - t < windowMs);
-  if (kind === "chat") rec.chatTs = recent;
-  else rec.searchTs = recent;
+  rec.chatTs = rec.chatTs.filter((t) => now - t < windowMs);
+  rec.proTs = rec.proTs.filter((t) => now - t < windowMs);
+  rec.searchTs = rec.searchTs.filter((t) => now - t < windowMs);
 
-  if (recent.length >= limit) {
-    const oldest = recent[0] ?? now;
+  const arr = kind === "chat" ? rec.chatTs : rec.searchTs;
+  if (arr.length >= limit) {
+    const oldest = arr[0] ?? now;
     const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-    return { allowed: false, remaining: 0, limit, retryAfterSec };
+    return { allowed: false, remaining: 0, limit, proRemaining: Math.max(0, CHAT_PRO_LIMIT_PER_HOUR - rec.proTs.length), autoDowngraded: false, retryAfterSec };
   }
-  recent.push(now);
-  return { allowed: true, remaining: Math.max(0, limit - recent.length), limit, retryAfterSec: 0 };
+
+  let autoDowngraded = false;
+  if (kind === "chat") {
+    rec.chatTs.push(now);
+    if (wantsPro) {
+      if (rec.proTs.length < CHAT_PRO_LIMIT_PER_HOUR) {
+        rec.proTs.push(now);
+      } else {
+        autoDowngraded = true;
+      }
+    }
+  } else {
+    rec.searchTs.push(now);
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - arr.length),
+    limit,
+    proRemaining: Math.max(0, CHAT_PRO_LIMIT_PER_HOUR - rec.proTs.length),
+    autoDowngraded,
+    retryAfterSec: 0,
+  };
 }
 
 function needsLiveWebSearch(query: string): boolean {
@@ -1858,7 +1884,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           <div class="row" style="gap:8px;">
             <strong style="font-size:16px;">JN AI Assistant</strong>
             <span class="pill online" id="portalModelPill">● ★ Meta Llama 3.3 70B Fast (Free)</span>
-            <span class="pill low" id="portalQuotaPill">25 / 25 msgs/hr</span>
+            <span class="pill low" id="portalQuotaPill">100 / 100 msgs/hr (25 Pro)</span>
           </div>
           <div class="row" style="gap:8px;">
             <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85);">
@@ -1908,7 +1934,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
               <div class="ai-core-orb"></div>
             </div>
             <div style="font-size:20px; font-weight:800;">Ask JN AI anything — directly in your browser</div>
-            <div class="muted">Powered by Meta Llama 3.1 &amp; Llama 3.2 Vision on Cloudflare Edge · Zero API key needed · Paste screenshots with Cmd+V / Ctrl+V</div>
+            <div class="muted">Powered by Meta Llama 3.3 70B, Google Gemma 4 &amp; Vision on Cloudflare Edge · Up to 100 free msgs/hr (25 Pro + 75 Fast) · Paste screenshots (Cmd+V / Ctrl+V)</div>
             <div class="ai-starters">
               <button type="button" class="ai-starter" onclick="sendPortalChat('My computer is running slow and I suspect a virus or startup bloat. What are the top 5 safe steps to check and fix it?')">
                 <div class="plat">PC &amp; MAC HELP</div>
@@ -3018,7 +3044,12 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         if (!res.ok || !data.ok) throw new Error(data.error || 'AI request failed');
         if (typeof data.remaining === 'number' && typeof data.limit === 'number') {
           const qp = document.getElementById('portalQuotaPill');
-          if (qp) qp.textContent = data.remaining + ' / ' + data.limit + ' msgs/hr';
+          if (qp) {
+            const proTxt = (typeof data.pro_remaining === 'number')
+              ? (data.pro_remaining > 0 ? ' (' + data.pro_remaining + ' Pro)' : ' · Fast Mode')
+              : '';
+            qp.textContent = data.remaining + ' / ' + data.limit + ' msgs/hr' + proTxt;
+          }
         }
         const reply = data.answer || '';
         const webTag = (data.web_source && data.web_source !== 'skipped' && data.web_source !== 'skipped_evergreen' && data.web_source !== 'no_results' && data.web_source !== 'rate_limited')
@@ -3437,10 +3468,11 @@ export default {
       const sessionTavily = String(body.tavily_key ?? "").trim();
       const imageDataUrl = String(body.image_data_url ?? "").trim();
 
-      // Enforce per-session rate limit ONLY on shared free Llama usage (BYOK users pay their own key -> $0 server cost!)
-      let rl = { allowed: true, remaining: CHAT_LIMIT_PER_HOUR, limit: CHAT_LIMIT_PER_HOUR, retryAfterSec: 0 };
+      // Enforce per-session 100 msgs/hr limit with smooth Auto-Downgrade (25 Pro + 75 Fast) ONLY on free Cloudflare AI
+      const wantsProModel = !byokKey && aiProvider !== "cf_llama31";
+      let rl = { allowed: true, remaining: CHAT_LIMIT_PER_HOUR, limit: CHAT_LIMIT_PER_HOUR, proRemaining: CHAT_PRO_LIMIT_PER_HOUR, autoDowngraded: false, retryAfterSec: 0 };
       if (!byokKey) {
-        rl = checkAndRecordRateLimit(sid, "chat");
+        rl = checkAndRecordRateLimit(sid, "chat", wantsProModel);
         if (!rl.allowed) {
           return jsonResponse(
             {
@@ -3449,6 +3481,9 @@ export default {
             },
             429,
           );
+        }
+        if (rl.autoDowngraded) {
+          aiProvider = "cf_llama31";
         }
       }
 
@@ -3605,17 +3640,22 @@ export default {
       if (!env.AI) {
         return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
       }
-      const cleanMsgs = [{ role: "system", content: sysPrompt }, ...userMsgs];
+      // Trim history to last 8 turns (<=4k chars each) on free cloud tier to double Neurons efficiency
+      const compactMsgs = userMsgs.slice(-8).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+      const cleanMsgs = [{ role: "system", content: sysPrompt }, ...compactMsgs];
       try {
         const out = await runCloudflareFreeAI(env.AI, aiProvider, cleanMsgs, imageDataUrl);
+        const modelLabel = rl.autoDowngraded ? `${out.label} (Auto-Fast)` : out.label;
         return jsonResponse({
           ok: true,
-          model: out.label,
+          model: modelLabel,
           answer: out.answer,
           web_source: webInfo.source,
           cached: webInfo.cached,
           remaining: rl.remaining,
           limit: rl.limit,
+          pro_remaining: rl.proRemaining,
+          auto_downgraded: rl.autoDowngraded,
         });
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "AI chat failed" }, 502);
