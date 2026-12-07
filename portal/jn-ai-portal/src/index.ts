@@ -21,6 +21,8 @@ export interface Env {
   AGENT_SYNC_TOKEN?: string;
   ADMIN_UPLOAD_TOKEN?: string;
   VIRUSTOTAL_API_KEY?: string;
+  SERPER_API_KEY?: string;
+  TAVILY_API_KEY?: string;
 }
 
 interface ArtifactMeta {
@@ -139,6 +141,197 @@ const FLEET_RECORD_TTL_SEC = 30 * 60; // auto-expire machine reports & jobs afte
 const HEARTBEAT_WRITE_INTERVAL_MS = 3 * 60 * 1000; // throttle KV heartbeat writes (max 1 per 3 min)
 const SAFE_HOST_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_SID_RE = /^[a-f0-9]{32}$/;
+
+// FinOps Scale Controls: Per-session sliding-window rate limits (0 KV reads/writes!)
+const CHAT_LIMIT_PER_HOUR = 25;
+const SEARCH_LIMIT_PER_HOUR = 10;
+const SEARCH_CACHE_TTL_SEC = 1800; // 30 minutes Edge Cache
+const sessionRateWindows = new Map<string, { chatTs: number[]; searchTs: number[] }>();
+
+function checkAndRecordRateLimit(sid: string, kind: "chat" | "search"): { allowed: boolean; remaining: number; limit: number; retryAfterSec: number } {
+  const now = Date.now();
+  const windowMs = 60 * 60 * 1000;
+  const limit = kind === "chat" ? CHAT_LIMIT_PER_HOUR : SEARCH_LIMIT_PER_HOUR;
+  let rec = sessionRateWindows.get(sid);
+  if (!rec) {
+    if (sessionRateWindows.size > 2000) sessionRateWindows.clear();
+    rec = { chatTs: [], searchTs: [] };
+    sessionRateWindows.set(sid, rec);
+  }
+  const arr = kind === "chat" ? rec.chatTs : rec.searchTs;
+  const recent = arr.filter((t) => now - t < windowMs);
+  if (kind === "chat") rec.chatTs = recent;
+  else rec.searchTs = recent;
+
+  if (recent.length >= limit) {
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    return { allowed: false, remaining: 0, limit, retryAfterSec };
+  }
+  recent.push(now);
+  return { allowed: true, remaining: Math.max(0, limit - recent.length), limit, retryAfterSec: 0 };
+}
+
+function needsLiveWebSearch(query: string): boolean {
+  const q = query.toLowerCase();
+  // Skip pure evergreen coding / Excel / generic troubleshooting prompts unless time-sensitive
+  const liveSignals = [
+    /\b(2025|2026|2027|2028)\b/,
+    /\bcve-\d{4}-\d+\b/,
+    /\b(pre[cç]o|price|cost|valor|quanto custa|msrp|cotac[aã]o|cota[cç][aã]o|d[oó]lar|euro|bitcoin|btc|eth|stock|a[cç][oõ]es)\b/,
+    /\b(hoje|today|agora|now|atual|atualmente|current|currently|latest|recent|recente|novo|nova|lan[cç]amento|release date|lan[cç]ado)\b/,
+    /\b(not[ií]cia|noticias|news|weather|clima|previs[aã]o|placar|score|resultado|elei[cç][aã]o|outage|fora do ar|down right now)\b/,
+    /\b(iphone\s*\d+|galaxy\s*s\d+|macbook|rtx\s*\d+|nvidia|apple|tesla|openai|anthropic|gemini\s*\d|claude\s*\d)\b/,
+    /\b(pesquise|busque|search|google|compare|melhor|best\s+\w+\s+(in|em|for|para))\b/,
+  ];
+  return liveSignals.some((re) => re.test(q));
+}
+
+async function fetchSmartWebContext(
+  query: string,
+  env: Env,
+  sessionSerperKey: string,
+  sessionTavilyKey: string,
+  sid: string,
+): Promise<{ context: string; source: string; cached: boolean }> {
+  const cleanQ = query.trim().slice(0, 320);
+  if (!cleanQ) return { context: "", source: "skipped", cached: false };
+  if (!needsLiveWebSearch(cleanQ)) {
+    return { context: "", source: "skipped_evergreen", cached: false };
+  }
+
+  // 1. Check 30-min Cloudflare Edge Cache (0 API cost, 0 KV operations!)
+  const normKey = cleanQ.toLowerCase().replace(/\s+/g, " ").replace(/[^\p{L}\p{N}\s-]/gu, "").trim();
+  const cacheHash = await sha256Hex(new TextEncoder().encode(normKey || cleanQ));
+  const cacheReq = new Request(`https://jn-ai-search-cache.internal/v1/${cacheHash}`);
+  const edgeCache = (caches as unknown as { default?: Cache }).default;
+  if (edgeCache) {
+    try {
+      const hit = await edgeCache.match(cacheReq);
+      if (hit) {
+        const cachedData = (await hit.json()) as { context?: string; source?: string };
+        if (cachedData.context) {
+          return { context: cachedData.context, source: `${cachedData.source || "web"} (30m cache)`, cached: true };
+        }
+      }
+    } catch {
+      // ignore cache errors
+    }
+  }
+
+  // 2. Enforce per-session web search rate limit (only counts cache misses!)
+  const rl = checkAndRecordRateLimit(sid, "search");
+  if (!rl.allowed) {
+    return { context: "", source: "rate_limited", cached: false };
+  }
+
+  const serperKey = sessionSerperKey || String(env.SERPER_API_KEY ?? "").trim();
+  const tavilyKey = sessionTavilyKey || String(env.TAVILY_API_KEY ?? "").trim();
+  const today = new Date().toISOString().slice(0, 10);
+  let snippets: string[] = [];
+  let source = "none";
+
+  // 3A. Serper.dev (Real Google Search — cheapest at scale ~$0.30-$1 / 1k searches)
+  if (serperKey) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const r = await fetch("https://google.serper.dev/search", {
+        method: "POST",
+        headers: { "X-API-KEY": serperKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ q: cleanQ, num: 5 }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (r.ok) {
+        const j = (await r.json()) as {
+          answerBox?: { answer?: string; snippet?: string; title?: string };
+          knowledgeGraph?: { title?: string; description?: string };
+          organic?: Array<{ title?: string; snippet?: string; link?: string }>;
+        };
+        if (j.answerBox?.answer || j.answerBox?.snippet) {
+          snippets.push(`Google Answer: ${j.answerBox.answer || j.answerBox.snippet}`);
+        }
+        if (j.knowledgeGraph?.description) {
+          snippets.push(`${j.knowledgeGraph.title || "Overview"}: ${j.knowledgeGraph.description}`);
+        }
+        for (const item of (j.organic ?? []).slice(0, 5)) {
+          if (item.snippet) snippets.push(`${item.title || "Result"}: ${item.snippet} (${item.link || ""})`);
+        }
+        if (snippets.length > 0) source = "Serper Google";
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3B. Tavily AI Search (LLM-optimized clean search — 1,000/mo free)
+  if (snippets.length === 0 && tavilyKey) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 5000);
+      const r = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: tavilyKey, query: cleanQ, max_results: 5, include_answer: true, search_depth: "basic" }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (r.ok) {
+        const j = (await r.json()) as { answer?: string; results?: Array<{ title?: string; content?: string; url?: string }> };
+        if (j.answer) snippets.push(`Summary: ${j.answer}`);
+        for (const item of (j.results ?? []).slice(0, 4)) {
+          if (item.content) snippets.push(`${item.title || "Result"}: ${item.content.slice(0, 260)} (${item.url || ""})`);
+        }
+        if (snippets.length > 0) source = "Tavily AI Search";
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3C. Zero-key best-effort DuckDuckGo fallback
+  if (snippets.length === 0) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      const ddg = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(cleanQ), {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; JNAI/1.0)" },
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      if (ddg.ok) {
+        const htmlTxt = await ddg.text();
+        snippets = [...htmlTxt.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)]
+          .slice(0, 5)
+          .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+        if (snippets.length > 0) source = "DuckDuckGo";
+      }
+    } catch {
+      // ignore timeout
+    }
+  }
+
+  if (snippets.length === 0) {
+    return { context: "", source: "no_results", cached: false };
+  }
+
+  const context = `\n\nLive Web Search Results (${source}, ${today}):\n- ${snippets.join("\n- ")}`;
+  if (edgeCache) {
+    try {
+      await edgeCache.put(
+        cacheReq,
+        new Response(JSON.stringify({ context, source }), {
+          headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${SEARCH_CACHE_TTL_SEC}` },
+        }),
+      );
+    } catch {
+      // ignore cache put errors
+    }
+  }
+  return { context, source, cached: false };
+}
 
 function sanitizeHost(raw: string): string {
   const cleaned = raw.trim().replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
@@ -1245,6 +1438,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
   const syncTokenEscaped = escapeHtml(sessionSyncToken);
   const originEscaped = escapeHtml(origin);
   const serverVtConfigured = Boolean(env.VIRUSTOTAL_API_KEY);
+  const serverSearchProvider = env.SERPER_API_KEY
+    ? "Serper Google"
+    : env.TAVILY_API_KEY
+      ? "Tavily AI"
+      : "Smart Built-in + 30m Cache";
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -1596,17 +1794,26 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     <section id="tab-ai" class="panel">
       <div class="card ai-shell">
         <div class="row" style="justify-content:space-between; padding-bottom:10px; border-bottom:1px solid rgba(16,185,129,0.22);">
-          <div class="row" style="gap:10px;">
+          <div class="row" style="gap:8px;">
             <strong style="font-size:16px;">JN AI Assistant</strong>
-            <span class="pill online">● Meta Llama 3.1 + Vision · Free &amp; Instant</span>
+            <span class="pill online">● Meta Llama 3.1 + Vision</span>
+            <span class="pill low" id="portalQuotaPill">25 / 25 msgs/hr</span>
           </div>
           <div class="row" style="gap:8px;">
             <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85);">
-              <input type="checkbox" id="portalWebSearch" checked /> 🌐 Web Search
+              <input type="checkbox" id="portalWebSearch" checked /> 🌐 Smart Web Search
             </label>
             <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
           </div>
         </div>
+        <details style="margin:6px 0 4px;">
+          <summary style="cursor:pointer; font-size:11.5px; color:#7EA592;">⚡ Search &amp; Scale Options (Active: <strong>${escapeHtml(serverSearchProvider)}</strong> · 30m Edge Cache · Optional Serper / Tavily / BYOK Gemini Key)</summary>
+          <div class="row" style="margin-top:8px; gap:8px;">
+            <input id="portalSerperKey" class="inp" type="password" placeholder="Optional Serper.dev Key (Real Google Search · 2,500 free)" style="min-width:180px;" />
+            <input id="portalTavilyKey" class="inp" type="password" placeholder="Optional Tavily Key (1,000/mo free)" style="min-width:180px;" />
+            <input id="portalByokKey" class="inp" type="password" placeholder="Optional BYOK Gemini Key (AIza… unlimited)" style="min-width:180px;" />
+          </div>
+        </details>
 
         <div class="ai-messages" id="portalChatBox">
           <div class="ai-welcome" id="portalAiWelcome">
@@ -2610,15 +2817,32 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           { role: 'user', content: userPrompt },
         ];
         const webOn = Boolean(document.getElementById('portalWebSearch')?.checked);
+        const serperKey = (document.getElementById('portalSerperKey')?.value || '').trim();
+        const tavilyKey = (document.getElementById('portalTavilyKey')?.value || '').trim();
+        const byokKey = (document.getElementById('portalByokKey')?.value || '').trim();
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages: msgs, web_search: webOn, image_data_url: imgCopy ? imgCopy.dataUrl : '' }),
+          body: JSON.stringify({
+            messages: msgs,
+            web_search: webOn,
+            serper_key: serperKey,
+            tavily_key: tavilyKey,
+            byok_key: byokKey,
+            image_data_url: imgCopy ? imgCopy.dataUrl : '',
+          }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'AI request failed');
+        if (typeof data.remaining === 'number' && typeof data.limit === 'number') {
+          const qp = document.getElementById('portalQuotaPill');
+          if (qp) qp.textContent = data.remaining + ' / ' + data.limit + ' msgs/hr';
+        }
         const reply = data.answer || '';
-        aEl.innerHTML = '<div class="ai-meta"><span>' + esc(data.model || 'JN AI · Meta Llama') + '</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(reply);
+        const webTag = (data.web_source && data.web_source !== 'skipped' && data.web_source !== 'skipped_evergreen' && data.web_source !== 'no_results' && data.web_source !== 'rate_limited')
+          ? ' · 🌐 ' + data.web_source
+          : '';
+        aEl.innerHTML = '<div class="ai-meta"><span>' + esc((data.model || 'JN AI · Meta Llama') + webTag) + '</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(reply);
         const cpBtn = aEl.querySelector('button');
         if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(reply).then(() => showToast('Reply copied!')); });
         portalChatHistory.push({ role: 'user', content: userPrompt });
@@ -3032,10 +3256,14 @@ export default {
     }
 
     if (url.pathname === "/api/chat" && request.method === "POST") {
-      if (!env.AI) {
-        return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
-      }
-      let body: { messages?: Array<{ role?: string; content?: string }>; image_data_url?: string; web_search?: boolean };
+      let body: {
+        messages?: Array<{ role?: string; content?: string }>;
+        image_data_url?: string;
+        web_search?: boolean;
+        serper_key?: string;
+        tavily_key?: string;
+        byok_key?: string;
+      };
       try {
         body = (await request.json()) as typeof body;
       } catch {
@@ -3052,40 +3280,85 @@ export default {
       if (userMsgs.length === 0) {
         return jsonResponse({ error: "Please enter a message." }, 400);
       }
-      let webContext = "";
-      if (body.web_search !== false) {
-        const lastUser = [...userMsgs].reverse().find((m) => m.role === "user");
-        if (lastUser && lastUser.content.length <= 400) {
-          try {
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), 3500);
-            const ddg = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(lastUser.content), {
-              headers: { "User-Agent": "Mozilla/5.0 (compatible; JNAI/1.0)" },
-              signal: ctrl.signal,
-            });
-            clearTimeout(t);
-            if (ddg.ok) {
-              const htmlTxt = await ddg.text();
-              const matches = [...htmlTxt.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)]
-                .slice(0, 5)
-                .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim())
-                .filter(Boolean);
-              if (matches.length > 0) {
-                webContext = "\n\nLive Web Search Results (" + new Date().toISOString().slice(0, 10) + "):\n- " + matches.join("\n- ");
-              }
-            }
-          } catch {
-            // ignore search timeout
-          }
+
+      const byokKey = String(body.byok_key ?? "").trim();
+      const sessionSerper = String(body.serper_key ?? "").trim();
+      const sessionTavily = String(body.tavily_key ?? "").trim();
+
+      // Enforce per-session rate limit ONLY on shared free Llama usage (BYOK users pay their own key -> $0 server cost!)
+      let rl = { allowed: true, remaining: CHAT_LIMIT_PER_HOUR, limit: CHAT_LIMIT_PER_HOUR, retryAfterSec: 0 };
+      if (!byokKey) {
+        rl = checkAndRecordRateLimit(sid, "chat");
+        if (!rl.allowed) {
+          return jsonResponse(
+            {
+              error: `Session rate limit reached (${rl.limit} free messages/hour). Wait ${Math.ceil(rl.retryAfterSec / 60)} min or paste your own Gemini API key in Search & Scale Options for unlimited chat.`,
+              retry_after_sec: rl.retryAfterSec,
+            },
+            429,
+          );
         }
       }
-      const cleanMsgs = [
-        {
-          role: "system",
-          content: "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant built into ai.jeannevesit.com. Today's date is " + new Date().toISOString().slice(0, 10) + ". Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." + webContext,
-        },
-        ...userMsgs,
-      ];
+
+      // Smart Web Router + 30-Min Edge Cache + Serper Google / Tavily / Fallback
+      let webInfo = { context: "", source: "skipped", cached: false };
+      if (body.web_search !== false) {
+        const lastUser = [...userMsgs].reverse().find((m) => m.role === "user");
+        if (lastUser) {
+          webInfo = await fetchSmartWebContext(lastUser.content, env, sessionSerper, sessionTavily, sid);
+        }
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const sysPrompt =
+        "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant built into ai.jeannevesit.com. Today's date is " +
+        today +
+        ". Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." +
+        webInfo.context;
+
+      // Optional BYOK Gemini route (with Google Search grounding if user brings their own Gemini key!)
+      if (byokKey.startsWith("AIza")) {
+        try {
+          const gemRes = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(byokKey),
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: sysPrompt }] },
+                contents: userMsgs.map((m) => ({
+                  role: m.role === "assistant" ? "model" : "user",
+                  parts: [{ text: m.content }],
+                })),
+                tools: body.web_search !== false ? [{ google_search: {} }] : undefined,
+              }),
+            },
+          );
+          const gemJson = (await gemRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            error?: { message?: string };
+          };
+          const gemText = (gemJson.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim();
+          if (!gemRes.ok || !gemText) {
+            return jsonResponse({ error: gemJson.error?.message || `Gemini API returned HTTP ${gemRes.status}` }, 502);
+          }
+          return jsonResponse({
+            ok: true,
+            model: "Gemini 2.5 Flash (BYOK)",
+            answer: gemText,
+            web_source: body.web_search !== false ? "Google Search Grounding" : "skipped",
+            cached: false,
+          });
+        } catch (err) {
+          return jsonResponse({ error: err instanceof Error ? err.message : "BYOK Gemini failed" }, 502);
+        }
+      }
+
+      if (!env.AI) {
+        return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
+      }
+
+      const cleanMsgs = [{ role: "system", content: sysPrompt }, ...userMsgs];
       const extractText = (out: unknown): string => {
         if (!out) return "";
         if (typeof out === "string") return out.trim();
@@ -3106,7 +3379,17 @@ export default {
               max_tokens: 800,
             });
             const txt = extractText(visOut);
-            if (txt) return jsonResponse({ ok: true, model: "Meta Llama 3.2 Vision", answer: txt });
+            if (txt) {
+              return jsonResponse({
+                ok: true,
+                model: "Meta Llama 3.2 Vision",
+                answer: txt,
+                web_source: webInfo.source,
+                cached: webInfo.cached,
+                remaining: rl.remaining,
+                limit: rl.limit,
+              });
+            }
           } catch {}
         }
         let out: unknown;
@@ -3117,7 +3400,15 @@ export default {
         }
         const answer = extractText(out);
         if (!answer) return jsonResponse({ error: "AI returned an empty response." }, 502);
-        return jsonResponse({ ok: true, model: "Meta Llama 3.1", answer });
+        return jsonResponse({
+          ok: true,
+          model: "Meta Llama 3.1",
+          answer,
+          web_source: webInfo.source,
+          cached: webInfo.cached,
+          remaining: rl.remaining,
+          limit: rl.limit,
+        });
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "AI chat failed" }, 502);
       }
