@@ -2138,28 +2138,62 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     }
     .chip-mini:hover { color: #34D399; border-color: #34D399; background: rgba(16,185,129,0.18); }
 
-    /* Portal AI Assistant (Meta Llama 3.1 + Vision) */
-    .ai-shell { display: flex; flex-direction: column; height: 70vh; min-height: 510px; }
-    .ai-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 4px; }
-    .ai-bubble { padding: 13px 16px; border-radius: 13px; font-size: 13.5px; line-height: 1.6; max-width: 86%; word-wrap: break-word; }
+    /* Portal AI Assistant (Clean, Spacious & Native-Scroll Mobile UX) */
+    .ai-shell { display: flex; flex-direction: column; height: 74vh; min-height: 520px; overflow: hidden; }
+    .ai-topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding-bottom: 10px; border-bottom: 1px solid rgba(16,185,129,0.2); flex-shrink: 0;
+    }
+    .ai-settings-drawer {
+      flex-shrink: 0; margin: 8px 0 4px; padding: 10px; border-radius: 11px;
+      background: rgba(2,10,7,0.78); border: 1px solid rgba(16,185,129,0.24);
+      display: none; flex-direction: column; gap: 8px;
+    }
+    .ai-settings-drawer.open { display: flex; }
+    .ai-messages {
+      flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain; touch-action: pan-y;
+      display: flex; flex-direction: column; gap: 12px; padding: 12px 4px;
+    }
+    .ai-bubble { padding: 12px 15px; border-radius: 14px; font-size: 14px; line-height: 1.58; max-width: 88%; word-wrap: break-word; overflow-wrap: anywhere; }
     .ai-bubble.user { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.5); align-self: flex-end; white-space: pre-wrap; }
     .ai-bubble.bot { background: rgba(3, 12, 8, 0.92); border: 1px solid rgba(16, 185, 129, 0.26); align-self: flex-start; }
     .ai-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-family: ui-monospace, monospace; font-size: 10.5px; color: #34D399; font-weight: 700; margin-bottom: 6px; letter-spacing: 0.5px; text-transform: uppercase; }
     .ai-bubble pre { background: #010503; border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 8px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; font-family: ui-monospace, monospace; font-size: 12px; color: #34D399; }
-    .ai-welcome { margin: auto; text-align: center; max-width: 780px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 8px; }
-    .ai-core { position: relative; width: 98px; height: 98px; display: flex; align-items: center; justify-content: center; perspective: 680px; }
-    .ai-core-orb { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 32% 30%, #ECFDF5 0%, #34D399 30%, #10B981 65%, #053B27 100%); box-shadow: 0 0 28px rgba(16,185,129,0.7), 0 0 54px rgba(34,211,238,0.28); }
+    .ai-welcome { margin: auto; text-align: center; max-width: 780px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 6px; }
+    .ai-core { position: relative; width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; perspective: 680px; }
+    .ai-core-orb { width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 32% 30%, #ECFDF5 0%, #34D399 30%, #10B981 65%, #053B27 100%); box-shadow: 0 0 28px rgba(16,185,129,0.7), 0 0 54px rgba(34,211,238,0.28); }
     .ai-ring { position: absolute; inset: 4px; border-radius: 50%; border: 1.6px solid rgba(34,211,238,0.75); animation: aiSpinA 9s linear infinite; pointer-events: none; }
     .ai-ring.r2 { inset: 12px; border-color: rgba(52,211,153,0.68); animation: aiSpinB 12s linear infinite; }
     @keyframes aiSpinA { 0% { transform: rotateX(68deg) rotateY(22deg) rotateZ(0deg); } 100% { transform: rotateX(68deg) rotateY(22deg) rotateZ(360deg); } }
     @keyframes aiSpinB { 0% { transform: rotateX(-58deg) rotateY(46deg) rotateZ(360deg); } 100% { transform: rotateX(-58deg) rotateY(46deg) rotateZ(0deg); } }
     .ai-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; width: 100%; margin-top: 4px; }
-    .ai-starter { text-align: left; cursor: pointer; background: rgba(7, 26, 18, 0.88); border: 1px solid rgba(16,185,129,0.34); border-radius: 12px; padding: 12px 14px; color: #E6F4ED; transition: transform 0.16s ease, border-color 0.16s ease; }
+    .ai-starter { text-align: left; cursor: pointer; background: rgba(7, 26, 18, 0.88); border: 1px solid rgba(16,185,129,0.34); border-radius: 12px; padding: 11px 13px; color: #E6F4ED; transition: transform 0.16s ease, border-color 0.16s ease; }
     .ai-starter:hover { transform: translateY(-2px); border-color: #34D399; box-shadow: 0 12px 26px rgba(0,0,0,0.5); }
-    .ai-composer { border-top: 1px solid rgba(16,185,129,0.22); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-    .ai-composer-box { background: rgba(2, 8, 5, 0.94); border: 1px solid rgba(16,185,129,0.42); border-radius: 12px; padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
+    .ai-composer { flex-shrink: 0; border-top: 1px solid rgba(16,185,129,0.2); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .ai-composer-box { background: rgba(2, 8, 5, 0.94); border: 1px solid rgba(16,185,129,0.4); border-radius: 14px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
     .ai-composer-box:focus-within { border-color: #34D399; box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
-    .ai-composer-box textarea { width: 100%; min-height: 58px; max-height: 220px; resize: vertical; background: transparent; border: none; color: #E6F4ED; font-family: inherit; font-size: 13.5px; line-height: 1.5; outline: none; }
+    .ai-composer-box textarea { width: 100%; min-height: 40px; max-height: 150px; resize: none; background: transparent; border: none; color: #E6F4ED; font-family: inherit; font-size: 14px; line-height: 1.45; outline: none; }
+    .ai-composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid rgba(16,185,129,0.14); padding-top: 6px; }
+    .ai-tool-group { display: flex; align-items: center; gap: 6px; }
+    .ai-icon-btn {
+      background: rgba(16,185,129,0.12); color: #34D399; border: 1px solid rgba(16,185,129,0.34);
+      border-radius: 9px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 4px; min-height: 36px; white-space: nowrap;
+    }
+    .ai-icon-btn:hover { background: rgba(16,185,129,0.22); }
+    body.theme-light .ai-settings-drawer { background: #F8FAFC; border-color: #CBD5E1; }
+    body.theme-light .ai-icon-btn { background: #ECFDF5; color: #047857; border-color: rgba(5,150,105,0.32); }
+    body.theme-light .ai-starter { background: #F8FAFC; color: #0F172A; border-color: #CBD5E1; }
+
+    /* Fullscreen Focus Mode for Mobile & Desktop AI Chat */
+    body.ai-fullscreen { overflow: hidden !important; }
+    body.ai-fullscreen .ai-shell {
+      position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important;
+      max-height: 100dvh !important; min-height: 100dvh !important; z-index: 9999 !important;
+      border-radius: 0 !important; border: none !important; margin: 0 !important;
+      padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)) !important;
+    }
 
     /* Mobile-First Responsive Polish (iPhone, Android, iPad) */
     html, body { max-width: 100%; overflow-x: hidden; }
@@ -2209,13 +2243,21 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       .item { flex-direction: column; align-items: stretch; gap: 8px; }
       .item > .btn { align-self: flex-start; }
 
-      /* AI Assistant full-height mobile chat layout */
-      .ai-shell { height: calc(100dvh - 178px); min-height: 460px; padding: 12px !important; }
-      .ai-bubble { max-width: 94%; padding: 11px 13px; font-size: 14px; }
-      .ai-core { width: 76px; height: 76px; }
-      .ai-core-orb { width: 38px; height: 38px; }
-      .ai-starters { grid-template-columns: 1fr; }
-      .ai-composer-box textarea { min-height: 48px; }
+      /* AI Assistant spacious full-height mobile chat layout */
+      .ai-shell { height: calc(100dvh - 124px); min-height: 520px; padding: 10px !important; }
+      .ai-topbar { padding-bottom: 8px; gap: 6px; }
+      #portalQuotaPill { display: none; }
+      .ai-bubble { max-width: 95%; padding: 11px 13px; font-size: 14.5px; }
+      .ai-core { width: 58px; height: 58px; }
+      .ai-core-orb { width: 28px; height: 28px; }
+      .ai-welcome { gap: 8px; padding: 6px 2px; }
+      .ai-welcome-title { font-size: 17px !important; }
+      .ai-starters { grid-template-columns: 1fr; gap: 7px; }
+      .ai-starter { padding: 9px 11px; }
+      .ai-starter .muted { display: none; }
+      .ai-composer-box { padding: 7px 9px; }
+      .ai-composer-box textarea { min-height: 36px; max-height: 110px; }
+      .ai-icon-label { display: none; }
       .ai-composer .muted { display: none; }
       .dropzone-3d { padding: 18px 12px; }
       .verdict-title { font-size: 18px; }
@@ -2457,52 +2499,55 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     </section>
 
     <section id="tab-ai" class="panel">
-      <div class="card ai-shell">
-        <div class="row" style="justify-content:space-between; padding-bottom:10px; border-bottom:1px solid rgba(16,185,129,0.22);">
-          <div class="row" style="gap:8px;">
-            <strong style="font-size:16px;">JN AI Assistant</strong>
-            <span class="pill online" id="portalModelPill">● ★ Meta Llama 3.3 70B Fast (Free)</span>
+      <div class="card ai-shell" id="portalAiShell">
+        <div class="ai-topbar">
+          <div class="row" style="gap:6px; flex:1; min-width:0;">
+            <strong style="font-size:15px; white-space:nowrap;">🤖 JN AI</strong>
+            <span class="pill online" id="portalModelPill" style="max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">● Llama 3.3 70B</span>
             <span class="pill low" id="portalQuotaPill">100 / 100 msgs/hr (25 Pro)</span>
           </div>
-          <div class="row" style="gap:8px;">
-            <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85);">
-              <input type="checkbox" id="portalWebSearch" checked /> 🌐 Smart Web Search
+          <div class="row" style="gap:6px; flex-wrap:nowrap;">
+            <button class="ai-icon-btn" type="button" id="btnAiSettings" onclick="toggleAiSettings()" title="Model, Web Search & API Keys">⚙️ <span class="ai-icon-label">Model</span></button>
+            <button class="ai-icon-btn" type="button" id="btnAiFullscreen" onclick="toggleAiFullscreen()" title="Expand Chat Fullscreen">⛶ <span class="ai-icon-label">Expand</span></button>
+            <button class="ai-icon-btn" type="button" onclick="resetPortalChat()" title="New Chat">＋ <span class="ai-icon-label">New</span></button>
+          </div>
+        </div>
+
+        <div class="ai-settings-drawer" id="aiSettingsDrawer">
+          <div class="row" style="justify-content:space-between; gap:8px;">
+            <select id="portalAiProvider" class="inp" style="flex:1; min-width:200px; padding:7px 10px; font-size:12.5px;" onchange="onPortalProviderChange()">
+              <optgroup label="Free Built-in Cloud AI (Best First)">
+                <option value="cf_llama33">★ Meta Llama 3.3 70B Fast (Free · Best Overall)</option>
+                <option value="cf_gemma4">Google Gemma 4 26B (Free · Gemini-Class Open)</option>
+                <option value="cf_llama4">Meta Llama 4 Scout (Free · Multimodal MoE)</option>
+                <option value="cf_qwen_coder">Qwen 2.5 Coder 32B (Free · Code, IT &amp; Excel)</option>
+                <option value="cf_deepseek">DeepSeek V4.1 Flash (Free · Deep Reasoning)</option>
+                <option value="cf_llama31">Meta Llama 3.1 8B Fast (Free · Ultra-Fast)</option>
+              </optgroup>
+              <optgroup label="Your Own API Key (Unlimited)">
+                <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
+                <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
+                <option value="claude">Anthropic Claude Sonnet (Your Key)</option>
+              </optgroup>
+            </select>
+            <label style="font-size:12px; color:#34D399; display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:6px 10px; border:1px solid rgba(16,185,129,0.35); border-radius:8px; background:rgba(2,9,6,0.85); white-space:nowrap;">
+              <input type="checkbox" id="portalWebSearch" checked /> 🌐 Live News &amp; Web
             </label>
-            <button class="btn sec sm" type="button" onclick="resetPortalChat()">New Chat</button>
           </div>
-        </div>
-
-        <div class="row" style="margin:8px 0 4px; padding:8px 10px; border-radius:10px; background:rgba(2,10,7,0.72); border:1px solid rgba(16,185,129,0.22); gap:8px;">
-          <select id="portalAiProvider" class="inp" style="flex:0 0 auto; min-width:270px; padding:7px 10px; font-size:12px;" onchange="onPortalProviderChange()">
-            <optgroup label="Free Built-in Cloud AI (Best First)">
-              <option value="cf_llama33">★ Meta Llama 3.3 70B Fast (Free · Best Overall)</option>
-              <option value="cf_gemma4">Google Gemma 4 26B (Free · Gemini-Class Open)</option>
-              <option value="cf_llama4">Meta Llama 4 Scout (Free · Multimodal MoE)</option>
-              <option value="cf_qwen_coder">Qwen 2.5 Coder 32B (Free · Code, IT &amp; Excel)</option>
-              <option value="cf_deepseek">DeepSeek V4.1 Flash (Free · Deep Reasoning)</option>
-              <option value="cf_llama31">Meta Llama 3.1 8B Fast (Free · Ultra-Fast)</option>
-            </optgroup>
-            <optgroup label="Your Own API Key (Unlimited)">
-              <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
-              <option value="openai">OpenAI ChatGPT / GPT-4o-mini (Your Key)</option>
-              <option value="claude">Anthropic Claude Sonnet (Your Key)</option>
-            </optgroup>
-          </select>
-          <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Paste your Gemini, OpenAI, or Claude API key for unlimited chat" style="padding:7px 10px; font-size:12px;" />
-          <button class="btn sm" type="button" id="btnVerifyPortalKey" onclick="verifyPortalAiKey()">✓ Connect Key</button>
-          <a id="btnGetPortalKey" class="btn sec sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:none;">🔑 Get Key ↗</a>
-        </div>
-        <div id="portalKeyBanner" style="display:none; font-family:ui-monospace,monospace; font-size:11.5px; padding:6px 10px; border-radius:8px; margin-bottom:4px;"></div>
-
-        <details style="margin:2px 0 6px;">
-          <summary style="cursor:pointer; font-size:11.5px; color:#7EA592;">🌐 Optional: Live Web Search Keys for Free Llama (Active: <strong>${escapeHtml(serverSearchProvider)}</strong> · 30m Edge Cache)</summary>
-          <div class="row" style="margin-top:8px; gap:8px;">
-            <input id="portalSerperKey" class="inp" type="password" placeholder="Serper.dev API Key (Real Google Search · 2,500 free)" style="padding:7px 10px; font-size:12px;" />
-            <a class="btn sec sm" href="https://serper.dev" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Serper ↗</a>
-            <input id="portalTavilyKey" class="inp" type="password" placeholder="Tavily API Key (AI Web Search · 1,000/mo free)" style="padding:7px 10px; font-size:12px;" />
-            <a class="btn sec sm" href="https://app.tavily.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">🔑 Tavily ↗</a>
+          <div class="row" style="gap:8px;">
+            <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Gemini, OpenAI, or Claude API key" style="padding:7px 10px; font-size:12.5px;" />
+            <button class="btn sm" type="button" id="btnVerifyPortalKey" onclick="verifyPortalAiKey()">✓ Connect</button>
+            <a id="btnGetPortalKey" class="btn sec sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:none;">🔑 Get Key ↗</a>
           </div>
-        </details>
+          <div id="portalKeyBanner" style="display:none; font-family:ui-monospace,monospace; font-size:11.5px; padding:6px 10px; border-radius:8px;"></div>
+          <details>
+            <summary style="cursor:pointer; font-size:11.5px; color:#94A3B8;">🌐 Optional Search Keys (Active: <strong>${escapeHtml(serverSearchProvider)}</strong> · BBC/G1/Bing Live)</summary>
+            <div class="row" style="margin-top:8px; gap:8px;">
+              <input id="portalSerperKey" class="inp" type="password" placeholder="Serper.dev API Key (Optional)" style="padding:7px 10px; font-size:12px;" />
+              <input id="portalTavilyKey" class="inp" type="password" placeholder="Tavily API Key (Optional)" style="padding:7px 10px; font-size:12px;" />
+            </div>
+          </details>
+        </div>
 
         <div class="ai-messages" id="portalChatBox">
           <div class="ai-welcome" id="portalAiWelcome">
@@ -2511,23 +2556,23 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
               <div class="ai-ring r2"></div>
               <div class="ai-core-orb"></div>
             </div>
-            <div style="font-size:20px; font-weight:800;">Ask JN AI anything — directly in your browser</div>
-            <div class="muted">Powered by Meta Llama 3.3 70B, Google Gemma 4 &amp; Vision on Cloudflare Edge · Up to 100 free msgs/hr (25 Pro + 75 Fast) · Paste screenshots (Cmd+V / Ctrl+V)</div>
+            <div class="ai-welcome-title" style="font-size:20px; font-weight:800;">Ask JN AI anything</div>
+            <div class="muted">Free Meta Llama 3.3 70B &amp; Vision · Live News · Tap ⛶ above for full screen</div>
             <div class="ai-starters">
+              <button type="button" class="ai-starter" onclick="sendPortalChat('What are the top news headlines today?')">
+                <div class="plat">LIVE NEWS</div>
+                <div style="font-weight:700; margin-top:2px;">📰 Today's Top Headlines</div>
+                <div class="muted" style="margin-top:3px;">Real-time breaking news from BBC, G1 &amp; Bing Live.</div>
+              </button>
+              <button type="button" class="ai-starter" onclick="sendPortalChat('How can I tell if an email link or WhatsApp message is a phishing scam before clicking it?')">
+                <div class="plat">CYBERSECURITY</div>
+                <div style="font-weight:700; margin-top:2px;">🛡️ Spot Phishing &amp; Scams</div>
+                <div class="muted" style="margin-top:3px;">Check suspicious links, messages, and screenshots safely.</div>
+              </button>
               <button type="button" class="ai-starter" onclick="sendPortalChat('My computer is running slow and I suspect a virus or startup bloat. What are the top 5 safe steps to check and fix it?')">
                 <div class="plat">PC &amp; MAC HELP</div>
-                <div style="font-weight:700; margin-top:3px;">Slow PC or Virus Check</div>
+                <div style="font-weight:700; margin-top:2px;">💻 Slow PC or Virus Check</div>
                 <div class="muted" style="margin-top:3px;">Step-by-step safe troubleshooting &amp; cleanup guide.</div>
-              </button>
-              <button type="button" class="ai-starter" onclick="sendPortalChat('How can I tell if an email link or PDF attachment is a phishing scam before clicking it?')">
-                <div class="plat">CYBERSECURITY</div>
-                <div style="font-weight:700; margin-top:3px;">Spot Phishing &amp; Scams</div>
-                <div class="muted" style="margin-top:3px;">Verify suspicious links, emails, and attachments safely.</div>
-              </button>
-              <button type="button" class="ai-starter" onclick="sendPortalChat('Write a clean Excel XLOOKUP formula example with error handling and explain each part.')">
-                <div class="plat">DAILY COPILOT</div>
-                <div style="font-weight:700; margin-top:3px;">Excel, Code &amp; Screenshots</div>
-                <div class="muted" style="margin-top:3px;">Paste any error screenshot or ask for formulas &amp; scripts.</div>
               </button>
             </div>
           </div>
@@ -2536,17 +2581,16 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         <div class="ai-composer">
           <div id="portalAttachPreview" style="display:none;"></div>
           <div class="ai-composer-box">
-            <textarea id="portalChatInput" rows="2" placeholder="Ask JN AI anything, paste code/errors, or press Cmd+V / Ctrl+V to paste a screenshot…"></textarea>
-            <div class="row" style="justify-content:space-between; border-top:1px solid rgba(16,185,129,0.16); padding-top:8px;">
-              <div class="row" style="gap:8px;">
+            <textarea id="portalChatInput" rows="1" placeholder="Ask anything, paste errors, or tap 📷 / 🎙️…"></textarea>
+            <div class="ai-composer-bar">
+              <div class="ai-tool-group">
                 <input type="file" id="portalChatFile" accept="image/*,.txt,.log,.csv,.json,.md" style="display:none;" />
                 <input type="file" id="portalScamCamera" accept="image/*" capture="environment" style="display:none;" />
-                <button class="btn sec sm" type="button" onclick="document.getElementById('portalChatFile').click()">📎 Attach Image / Log</button>
-                <button class="btn sec sm" type="button" onclick="document.getElementById('portalScamCamera').click()">📷 Scam / Photo</button>
-                <button class="btn sec sm" type="button" id="btnVoiceMic" onclick="toggleVoiceInput()">🎙️ Voice</button>
-                <span class="muted">Enter send · Shift+Enter newline · Paste screenshot (Cmd+V / Ctrl+V)</span>
+                <button class="ai-icon-btn" type="button" onclick="document.getElementById('portalChatFile').click()" title="Attach Image or Log">📎 <span class="ai-icon-label">Attach</span></button>
+                <button class="ai-icon-btn" type="button" onclick="document.getElementById('portalScamCamera').click()" title="Scam / Photo Camera">📷 <span class="ai-icon-label">Photo</span></button>
+                <button class="ai-icon-btn" type="button" id="btnVoiceMic" onclick="toggleVoiceInput()" title="Voice Input">🎙️ <span class="ai-icon-label">Voice</span></button>
               </div>
-              <button class="btn sm" type="button" id="btnPortalSend" onclick="submitPortalChat()">Send ↵</button>
+              <button class="btn sm" type="button" id="btnPortalSend" onclick="submitPortalChat()" style="padding:7px 14px; min-height:36px;">Send ↑</button>
             </div>
           </div>
         </div>
@@ -3751,12 +3795,27 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
     }
 
+    function toggleAiSettings() {
+      const d = document.getElementById('aiSettingsDrawer');
+      if (d) d.classList.toggle('open');
+    }
+
+    function toggleAiFullscreen() {
+      const on = document.body.classList.toggle('ai-fullscreen');
+      const b = document.getElementById('btnAiFullscreen');
+      if (b) b.innerHTML = on ? '✕ <span class="ai-icon-label">Exit</span>' : '⛶ <span class="ai-icon-label">Expand</span>';
+      const box = document.getElementById('portalChatBox');
+      if (box) setTimeout(() => { box.scrollTop = box.scrollHeight; }, 60);
+    }
+
     function submitPortalChat() {
       const inp = document.getElementById('portalChatInput');
       if (!inp) return;
       const val = inp.value;
       inp.value = '';
-      inp.style.height = '58px';
+      inp.style.height = '38px';
+      const d = document.getElementById('aiSettingsDrawer');
+      if (d) d.classList.remove('open');
       sendPortalChat(val);
     }
 
