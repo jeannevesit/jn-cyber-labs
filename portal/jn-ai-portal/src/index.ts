@@ -231,9 +231,69 @@ async function verifySessionCookie(request: Request, secret: string): Promise<{ 
   return { sid, exp };
 }
 
+async function getSessionHosts(kv: KVNamespace, sid: string): Promise<string[]> {
+  try {
+    const raw = await kv.get(`fleet:s:${sid}:index`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === "string" && SAFE_HOST_RE.test(h)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function addSessionHost(kv: KVNamespace, sid: string, host: string): Promise<void> {
+  const hosts = await getSessionHosts(kv, sid);
+  if (!hosts.includes(host)) {
+    hosts.unshift(host);
+    await kv.put(`fleet:s:${sid}:index`, JSON.stringify(hosts.slice(0, 50)), { expirationTtl: FLEET_RECORD_TTL_SEC });
+  }
+}
+
+async function removeSessionHost(kv: KVNamespace, sid: string, host: string): Promise<void> {
+  const hosts = (await getSessionHosts(kv, sid)).filter((h) => h !== host);
+  if (hosts.length === 0) {
+    await kv.delete(`fleet:s:${sid}:index`);
+  } else {
+    await kv.put(`fleet:s:${sid}:index`, JSON.stringify(hosts), { expirationTtl: FLEET_RECORD_TTL_SEC });
+  }
+}
+
 async function purgeSessionFleet(kv: KVNamespace, sid: string): Promise<void> {
-  const listed = await kv.list({ prefix: `fleet:s:${sid}:` });
-  await Promise.all(listed.keys.map((k) => kv.delete(k.name)));
+  const hosts = await getSessionHosts(kv, sid);
+  const deletes: Array<Promise<void>> = [kv.delete(`fleet:s:${sid}:index`)];
+  for (const h of hosts) {
+    deletes.push(kv.delete(`fleet:s:${sid}:host:${h}`));
+    deletes.push(kv.delete(`fleet:s:${sid}:jobs:${h}`));
+  }
+  await Promise.all(deletes);
+}
+
+async function getArtifactMetaMap(kv: KVNamespace): Promise<Map<string, StoredMeta>> {
+  const metaMap = new Map<string, StoredMeta>();
+  try {
+    const raw = await kv.get("meta:artifacts");
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, StoredMeta>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v && typeof v === "object") metaMap.set(k, v);
+      }
+      if (metaMap.size > 0) return metaMap;
+    }
+  } catch {
+    // fallback below
+  }
+  // Zero-list fallback: check known artifact keys directly without buffering bodies
+  await Promise.all(
+    Object.values(ARTIFACTS).map(async (a) => {
+      const { value, metadata } = await kv.getWithMetadata<StoredMeta>(a.key, { type: "stream" });
+      if (value) {
+        try { await value.cancel(); } catch {}
+        metaMap.set(a.key, metadata ?? {});
+      }
+    }),
+  );
+  return metaMap;
 }
 
 async function verifyBearerToken(request: Request, expectedSecret?: string): Promise<boolean> {
@@ -1153,13 +1213,7 @@ function renderLoginPage(errorMessage = ""): Response {
 }
 
 async function renderCommandCenterPage(env: Env, origin: string, session: { sid: string; exp: number }): Promise<Response> {
-  const listed = await env.RELEASES_KV.list();
-  const metaMap = new Map<string, StoredMeta>();
-  for (const entry of listed.keys) {
-    if (!entry.name.startsWith("fleet:")) {
-      metaMap.set(entry.name, (entry.metadata as StoredMeta | undefined) ?? {});
-    }
-  }
+  const metaMap = await getArtifactMetaMap(env.RELEASES_KV);
 
   const cards = Object.values(ARTIFACTS)
     .map((a) => {
@@ -2299,7 +2353,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     }
 
     refreshFleet();
-    setInterval(refreshFleet, 12000);
+    setInterval(() => {
+      if (!document.hidden && document.getElementById('tab-fleet')?.classList.contains('active')) {
+        refreshFleet();
+      }
+    }, 30000);
   </script>
 </body>
 </html>`;
@@ -2331,7 +2389,11 @@ export default {
       }
       const sha256 = await sha256Hex(body);
       const uploaded = new Date().toISOString().slice(0, 10);
-      await env.RELEASES_KV.put(targetMeta.key, body, { metadata: { sizeBytes: body.byteLength, uploaded, sha256 } });
+      const metaEntry: StoredMeta = { sizeBytes: body.byteLength, uploaded, sha256 };
+      await env.RELEASES_KV.put(targetMeta.key, body, { metadata: metaEntry });
+      const existingManifest = await getArtifactMetaMap(env.RELEASES_KV);
+      existingManifest.set(targetMeta.key, metaEntry);
+      await env.RELEASES_KV.put("meta:artifacts", JSON.stringify(Object.fromEntries(existingManifest)));
       console.log(JSON.stringify({ event: "artifact_uploaded", artifact: id, sizeBytes: body.byteLength }));
       return jsonResponse({ ok: true, id, key: targetMeta.key, sizeBytes: body.byteLength, sha256, uploaded });
     }
@@ -2380,10 +2442,13 @@ export default {
           report: payload.report,
           history: (payload.history ?? []).slice(-25),
         };
-        await env.RELEASES_KV.put(`fleet:s:${sid}:host:${host}`, JSON.stringify(record), {
-          expirationTtl: FLEET_RECORD_TTL_SEC,
-          metadata: { host, last_seen: record.last_seen, score: payload.report.health_score ?? 0 },
-        });
+        await Promise.all([
+          env.RELEASES_KV.put(`fleet:s:${sid}:host:${host}`, JSON.stringify(record), {
+            expirationTtl: FLEET_RECORD_TTL_SEC,
+            metadata: { host, last_seen: record.last_seen, score: payload.report.health_score ?? 0 },
+          }),
+          addSessionHost(env.RELEASES_KV, sid, host),
+        ]);
         console.log(JSON.stringify({ event: "agent_report_synced", score: payload.report.health_score }));
         return jsonResponse({ ok: true, host, last_seen: record.last_seen });
       }
@@ -2505,13 +2570,11 @@ export default {
     }
 
     if (url.pathname === "/api/fleet" && request.method === "GET") {
-      const prefix = `fleet:s:${sid}:host:`;
-      const hostList = await env.RELEASES_KV.list({ prefix });
+      const hostNames = await getSessionHosts(env.RELEASES_KV, sid);
       const hosts = await Promise.all(
-        hostList.keys.map(async (k) => {
-          const hostName = k.name.slice(prefix.length);
+        hostNames.map(async (hostName) => {
           const [rawHost, rawJobs] = await Promise.all([
-            env.RELEASES_KV.get(k.name),
+            env.RELEASES_KV.get(`fleet:s:${sid}:host:${hostName}`),
             env.RELEASES_KV.get(`fleet:s:${sid}:jobs:${hostName}`),
           ]);
           if (!rawHost) return null;
@@ -2578,6 +2641,7 @@ export default {
       await Promise.all([
         env.RELEASES_KV.delete(`fleet:s:${sid}:host:${host}`),
         env.RELEASES_KV.delete(`fleet:s:${sid}:jobs:${host}`),
+        removeSessionHost(env.RELEASES_KV, sid, host),
       ]);
       return jsonResponse({ ok: true, removed: host });
     }
