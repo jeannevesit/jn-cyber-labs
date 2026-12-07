@@ -594,8 +594,8 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
-      : "default-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none';",
+      ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';"
+      : "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
 }
@@ -1419,6 +1419,14 @@ function renderLoginPage(errorMessage = ""): Response {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#03100A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JN AI" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1544,6 +1552,14 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#03100A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JN AI" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
   <title>JN AI — Security &amp; AI Hub</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1882,6 +1898,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         </div>
       </div>
       <div class="row" style="gap:8px;">
+        <button class="rain-toggle" id="btnInstallPwa" type="button" onclick="installPwaApp()" style="display:none; border-color:rgba(16,185,129,0.55); color:#34D399;">📲 Install App</button>
         <button class="rain-toggle" id="btnMatrixRain" type="button" onclick="toggleMatrixRain()">Matrix Rain: ON</button>
         <form method="POST" action="/logout"><button class="logout" type="submit">🔒 Lock &amp; Wipe Session</button></form>
       </div>
@@ -1893,6 +1910,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       <button class="tab" data-tab="downloads">⬇️ Download App</button>
       <button class="tab" data-tab="webscan">🌐 Website Security Check</button>
       <button class="tab" data-tab="virus">🛡️ Virus &amp; Link Scanner</button>
+      <button class="tab" data-tab="mobile">📱 Mobile Toolkit</button>
     </div>
 
     <section id="tab-fleet" class="panel active">
@@ -2027,7 +2045,10 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <div class="row" style="justify-content:space-between; border-top:1px solid rgba(16,185,129,0.16); padding-top:8px;">
               <div class="row" style="gap:8px;">
                 <input type="file" id="portalChatFile" accept="image/*,.txt,.log,.csv,.json,.md" style="display:none;" />
+                <input type="file" id="portalScamCamera" accept="image/*" capture="environment" style="display:none;" />
                 <button class="btn sec sm" type="button" onclick="document.getElementById('portalChatFile').click()">📎 Attach Image / Log</button>
+                <button class="btn sec sm" type="button" onclick="document.getElementById('portalScamCamera').click()">📷 Scam / Photo</button>
+                <button class="btn sec sm" type="button" id="btnVoiceMic" onclick="toggleVoiceInput()">🎙️ Voice</button>
                 <span class="muted">Enter send · Shift+Enter newline · Paste screenshot (Cmd+V / Ctrl+V)</span>
               </div>
               <button class="btn sm" type="button" id="btnPortalSend" onclick="submitPortalChat()">Send ↵</button>
@@ -2116,6 +2137,79 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       </div>
 
       <div id="threatResult"></div>
+    </section>
+
+    <section id="tab-mobile" class="panel">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row" style="justify-content:space-between; align-items:flex-start;">
+          <div>
+            <div class="plat">📱 MOBILE SECURITY SUPER-APP · ZERO-INSTALL PWA</div>
+            <div class="title">On-the-Go Cyber Defense Toolkit for iPhone &amp; Android</div>
+            <div class="notes">Install JN AI directly to your phone's Home Screen as a full-screen app — check suspicious WhatsApp/SMS screenshots, inspect QR codes without opening links, verify password leaks privately, and X-ray your Wi-Fi connection.</div>
+          </div>
+          <button class="btn sm" type="button" onclick="installPwaApp()">📲 Install on Phone</button>
+        </div>
+        <div id="pwaInstallHint" class="muted" style="display:none; margin-top:8px; padding:10px 12px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); color:#A7F3D0;"></div>
+      </div>
+
+      <div class="threat-grid">
+        <div class="card tilt-3d">
+          <div class="plat">📷 AI SCAM &amp; PHISHING DETECTOR</div>
+          <div class="title">Check Suspicious Message, Email, Invoice or Error Screen</div>
+          <div class="notes">Snap a photo or pick a screenshot of any SMS, WhatsApp message, bank alert, invoice, or PC error. <strong>Meta Llama 3.2 Vision</strong> inspects it for scam red flags and gives clear next steps.</div>
+          <input type="file" id="mobileScamCameraInput" accept="image/*" capture="environment" style="display:none;" />
+          <input type="file" id="mobileScamGalleryInput" accept="image/*" style="display:none;" />
+          <div class="row" style="margin-top:6px;">
+            <button class="btn sm" type="button" onclick="document.getElementById('mobileScamCameraInput').click()">📷 Take Photo</button>
+            <button class="btn sec sm" type="button" onclick="document.getElementById('mobileScamGalleryInput').click()">🖼️ Pick Screenshot</button>
+          </div>
+          <div class="muted" style="margin-top:6px;">Automatically compresses photos for fast mobile analysis and routes straight to JN AI Vision.</div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat">🔍 SAFE QR CODE SCANNER (ANTI-QUISHING)</div>
+          <div class="title">Inspect QR Codes Before Opening Any Link</div>
+          <div class="notes">Decodes QR codes safely and <strong>never auto-opens</strong> URLs. Send any discovered link straight to the <strong>Virus &amp; Link Scanner</strong> first.</div>
+          <input type="file" id="qrPhotoInput" accept="image/*" capture="environment" style="display:none;" />
+          <div class="row" style="margin-top:6px;">
+            <button class="btn sm" type="button" id="btnStartQr" onclick="toggleQrCamera()">📸 Start Live QR Scanner</button>
+            <button class="btn sec sm" type="button" onclick="document.getElementById('qrPhotoInput').click()">🖼️ Scan QR Photo</button>
+          </div>
+          <video id="qrVideo" playsinline muted style="display:none; width:100%; max-height:260px; border-radius:12px; border:1px solid rgba(16,185,129,0.35); background:#010604; object-fit:cover; margin-top:8px;"></video>
+          <div id="qrScanOut" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat">🔐 PRIVATE PASSWORD BREACH CHECK (K-ANONYMITY)</div>
+          <div class="title">Was My Password Leaked? + Strong Password Generator</div>
+          <div class="notes"><strong>100% Zero-Knowledge:</strong> SHA-1 runs locally inside your browser. Only the first <strong>5 characters</strong> of the hash are queried against Have I Been Pwned — your password never leaves your device.</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="pwnedPassInput" class="inp" type="password" autocomplete="new-password" placeholder="Type a password to check privately…" />
+            <button class="btn sm" type="button" id="btnCheckPwned" onclick="checkPasswordBreach()">🔍 Check Leak</button>
+          </div>
+          <div id="pwnedOut" style="margin-top:8px;"></div>
+          <div style="border-top:1px solid rgba(16,185,129,0.16); margin-top:10px; padding-top:10px;">
+            <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+              <span class="muted">Cryptographic 20-char Password Generator</span>
+              <button class="btn sec sm" type="button" onclick="generateStrongPassword()">🎲 Generate Strong</button>
+            </div>
+            <div class="row" style="gap:6px;">
+              <input id="genPassOut" class="inp" type="text" readonly placeholder="Click Generate Strong…" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px;" />
+              <button class="btn sec sm" type="button" onclick="copyGeneratedPassword()">📋 Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card tilt-3d">
+          <div class="plat">📡 CONNECTION &amp; WI-FI SECURITY X-RAY</div>
+          <div class="title">Inspect Your Live Network, Public IP &amp; TLS Encryption</div>
+          <div class="notes">Checks your active public IP, ISP/ASN, approximate location, TLS cipher, HTTP protocol, and whether you appear protected behind a VPN or exposed on public Wi-Fi.</div>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn sm" type="button" id="btnNetXray" onclick="runNetworkXray()">📡 Run Network X-Ray</button>
+          </div>
+          <div id="netXrayOut" style="margin-top:10px;"></div>
+        </div>
+      </div>
     </section>
   </div>
 
@@ -3166,6 +3260,397 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       if (ev.target.files && ev.target.files[0]) handlePortalFile(ev.target.files[0]);
     });
 
+    // ---- Mobile Security Super-App (PWA, Voice, Scam Camera, Safe QR, HIBP k-Anonymity, Network X-Ray) ----
+    let deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPwaPrompt = e;
+      const b = document.getElementById('btnInstallPwa');
+      if (b) b.style.display = 'inline-flex';
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredPwaPrompt = null;
+      const b = document.getElementById('btnInstallPwa');
+      if (b) b.style.display = 'none';
+      showToast('JN AI installed on your device!');
+    });
+
+    async function installPwaApp() {
+      const hint = document.getElementById('pwaInstallHint');
+      if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        const choice = await deferredPwaPrompt.userChoice;
+        deferredPwaPrompt = null;
+        if (choice && choice.outcome === 'accepted') {
+          showToast('Installing JN AI app…');
+        }
+        return;
+      }
+      const ua = navigator.userAgent || '';
+      const isIos = /iPhone|iPad|iPod/i.test(ua);
+      const msg = isIos
+        ? 'On iPhone / iPad Safari: tap the Share icon (⬆️) at the bottom bar, then tap "Add to Home Screen" → "Add".'
+        : 'On Android Chrome / Desktop: open the browser menu (⋮) and tap "Install app" or "Add to Home screen".';
+      if (hint) {
+        hint.style.display = 'block';
+        hint.textContent = msg;
+      }
+      showToast(isIos ? 'Safari: Share (⬆️) → Add to Home Screen' : 'Browser Menu (⋮) → Install App');
+    }
+
+    function switchPortalTab(tabKey) {
+      tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === tabKey));
+      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tabKey));
+    }
+
+    let voiceRec = null;
+    let voiceActive = false;
+    function toggleVoiceInput() {
+      const btn = document.getElementById('btnVoiceMic');
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('Voice input is not supported in this browser (try Chrome or Safari).');
+        return;
+      }
+      if (voiceActive && voiceRec) {
+        try { voiceRec.stop(); } catch {}
+        return;
+      }
+      voiceRec = new SR();
+      voiceRec.lang = navigator.language || 'en-US';
+      voiceRec.interimResults = false;
+      voiceRec.maxAlternatives = 1;
+      voiceRec.onstart = () => {
+        voiceActive = true;
+        if (btn) { btn.textContent = '⏹️ Listening…'; btn.style.borderColor = '#F87171'; btn.style.color = '#F87171'; }
+      };
+      voiceRec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        const inp = document.getElementById('portalChatInput');
+        if (inp && transcript) {
+          inp.value = (inp.value ? inp.value.trim() + ' ' : '') + transcript;
+          inp.focus();
+          showToast('Voice captured!');
+        }
+      };
+      voiceRec.onerror = (ev) => {
+        showToast('Voice input error: ' + (ev.error || 'microphone permission denied'));
+      };
+      voiceRec.onend = () => {
+        voiceActive = false;
+        if (btn) { btn.textContent = '🎙️ Voice'; btn.style.borderColor = ''; btn.style.color = ''; }
+      };
+      try { voiceRec.start(); } catch { showToast('Could not start microphone.'); }
+    }
+
+    function compressImageToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read image'));
+        reader.onload = () => {
+          const rawUrl = String(reader.result || '');
+          const img = new Image();
+          img.onerror = () => resolve(rawUrl);
+          img.onload = () => {
+            try {
+              const maxDim = 1280;
+              let w = img.naturalWidth || img.width;
+              let h = img.naturalHeight || img.height;
+              if (w > maxDim || h > maxDim) {
+                if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+                else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+              }
+              const c = document.createElement('canvas');
+              c.width = w;
+              c.height = h;
+              const ctx = c.getContext('2d');
+              if (!ctx) { resolve(rawUrl); return; }
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(c.toDataURL('image/jpeg', 0.82));
+            } catch {
+              resolve(rawUrl);
+            }
+          };
+          img.src = rawUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function analyzeScamImage(file, customPrompt) {
+      if (!file) return;
+      showToast('Optimizing photo for Vision AI…');
+      try {
+        const dataUrl = await compressImageToDataUrl(file);
+        portalPendingImg = { name: file.name || 'mobile-photo.jpg', dataUrl };
+        portalPendingTextFile = null;
+        switchPortalTab('ai');
+        const prompt = customPrompt || 'Analyze this photo/screenshot carefully. If it is a message, email, invoice, QR/link, or bank alert: tell me immediately if it looks like a SCAM / PHISHING attempt or LEGITIMATE, list the exact red flags, and give safe next steps. If it is a computer/phone error screen: explain the root cause and how to fix it step by step.';
+        await sendPortalChat(prompt);
+      } catch (e) {
+        showToast('Could not process photo: ' + e.message);
+      }
+    }
+
+    document.getElementById('portalScamCamera')?.addEventListener('change', (ev) => {
+      const f = ev.target.files?.[0];
+      ev.target.value = '';
+      if (f) analyzeScamImage(f);
+    });
+    document.getElementById('mobileScamCameraInput')?.addEventListener('change', (ev) => {
+      const f = ev.target.files?.[0];
+      ev.target.value = '';
+      if (f) analyzeScamImage(f);
+    });
+    document.getElementById('mobileScamGalleryInput')?.addEventListener('change', (ev) => {
+      const f = ev.target.files?.[0];
+      ev.target.value = '';
+      if (f) analyzeScamImage(f);
+    });
+
+    let qrStream = null;
+    let qrRafId = null;
+
+    function stopQrCamera() {
+      if (qrRafId) { cancelAnimationFrame(qrRafId); qrRafId = null; }
+      if (qrStream) {
+        qrStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+        qrStream = null;
+      }
+      const vid = document.getElementById('qrVideo');
+      const btn = document.getElementById('btnStartQr');
+      if (vid) { vid.srcObject = null; vid.style.display = 'none'; }
+      if (btn) btn.textContent = '📸 Start Live QR Scanner';
+    }
+
+    function sendQrLinkToThreatScanner(rawUrl) {
+      stopQrCamera();
+      switchPortalTab('virus');
+      const inp = document.getElementById('threatUrlInput');
+      if (inp) {
+        inp.value = rawUrl;
+        runThreatUrlScan();
+      }
+    }
+
+    function handleDecodedQrValue(rawValue) {
+      stopQrCamera();
+      const out = document.getElementById('qrScanOut');
+      const val = String(rawValue || '').trim();
+      if (!out || !val) return;
+      const lower = val.toLowerCase();
+      const isUrl = lower.startsWith('http://') || lower.startsWith('https://');
+      const isWifi = val.toUpperCase().startsWith('WIFI:');
+      const badge = isUrl
+        ? '<span class="pill med">🔗 URL DETECTED · NOT OPENED</span>'
+        : isWifi
+          ? '<span class="pill online">📶 WI-FI QR PAYLOAD</span>'
+          : '<span class="pill low">📄 TEXT / PAYMENT PAYLOAD</span>';
+      out.innerHTML =
+        '<div style="padding:12px; border-radius:12px; border:1px solid rgba(16,185,129,0.35); background:rgba(3,16,10,0.85);">' +
+          '<div style="margin-bottom:8px;">' + badge + '</div>' +
+          '<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:#E6F4ED; word-break:break-all; padding:8px; border-radius:8px; background:#010704; border:1px solid rgba(16,185,129,0.2);">' + esc(val) + '</div>' +
+          '<div class="row" style="margin-top:10px; gap:8px;">' +
+            (isUrl ? '<button class="btn sm" type="button" id="btnQrSafeScan">🛡️ Scan Link Safely</button>' : '') +
+            '<button class="btn sec sm" type="button" id="btnQrAskAi">🤖 Ask AI if Safe</button>' +
+            '<button class="btn sec sm" type="button" id="btnQrCopy">📋 Copy</button>' +
+          '</div>' +
+        '</div>';
+      const bScan = document.getElementById('btnQrSafeScan');
+      if (bScan) bScan.addEventListener('click', () => sendQrLinkToThreatScanner(val));
+      const bAi = document.getElementById('btnQrAskAi');
+      if (bAi) bAi.addEventListener('click', () => {
+        switchPortalTab('ai');
+        sendPortalChat('I scanned a QR code and did NOT open it. Please check if this QR payload looks safe or like a phishing/quishing scam: ' + val);
+      });
+      const bCopy = document.getElementById('btnQrCopy');
+      if (bCopy) bCopy.addEventListener('click', () => {
+        navigator.clipboard?.writeText(val).then(() => showToast('QR payload copied!'));
+      });
+      showToast('QR decoded safely (not opened).');
+    }
+
+    async function toggleQrCamera() {
+      const out = document.getElementById('qrScanOut');
+      const vid = document.getElementById('qrVideo');
+      const btn = document.getElementById('btnStartQr');
+      if (qrStream) { stopQrCamera(); return; }
+      if (!('BarcodeDetector' in window)) {
+        if (out) {
+          out.innerHTML = '<div class="muted" style="color:#FBBF24;">Live camera QR decoding requires Chrome/Android BarcodeDetector. On iPhone Safari, tap <strong>🖼️ Scan QR Photo</strong> above to inspect any QR code safely with Vision AI!</div>';
+        }
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Camera access requires HTTPS permission.');
+        return;
+      }
+      try {
+        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        if (vid) {
+          vid.srcObject = qrStream;
+          vid.style.display = 'block';
+          await vid.play();
+        }
+        if (btn) btn.textContent = '⏹️ Stop Camera';
+        if (out) out.innerHTML = '<div class="muted">Point rear camera at a QR code — links will NEVER open automatically…</div>';
+        const tick = async () => {
+          if (!qrStream || !vid) return;
+          try {
+            if (vid.readyState >= 2) {
+              const codes = await detector.detect(vid);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                handleDecodedQrValue(codes[0].rawValue);
+                return;
+              }
+            }
+          } catch {}
+          qrRafId = requestAnimationFrame(tick);
+        };
+        qrRafId = requestAnimationFrame(tick);
+      } catch (e) {
+        stopQrCamera();
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Camera error: ' + esc(e.message || 'Permission denied') + '</div>';
+      }
+    }
+
+    document.getElementById('qrPhotoInput')?.addEventListener('change', async (ev) => {
+      const f = ev.target.files?.[0];
+      ev.target.value = '';
+      if (!f) return;
+      if ('BarcodeDetector' in window && typeof createImageBitmap === 'function') {
+        try {
+          const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+          const bmp = await createImageBitmap(f);
+          const codes = await detector.detect(bmp);
+          if (codes && codes.length > 0 && codes[0].rawValue) {
+            handleDecodedQrValue(codes[0].rawValue);
+            return;
+          }
+        } catch {}
+      }
+      await analyzeScamImage(f, 'Inspect this photo of a QR code / sign / screen. Identify any visible URLs, payment instructions, or scam/quishing warning signs, and tell me if it looks safe or suspicious.');
+    });
+
+    async function checkPasswordBreach() {
+      const inp = document.getElementById('pwnedPassInput');
+      const btn = document.getElementById('btnCheckPwned');
+      const out = document.getElementById('pwnedOut');
+      const pw = inp ? inp.value : '';
+      if (!pw) { showToast('Enter a password to check.'); return; }
+      if (!window.crypto?.subtle) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Web Crypto API requires HTTPS.</div>';
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+      if (out) out.innerHTML = '<div class="muted">Computing local SHA-1 &amp; querying 5-char k-anonymity prefix…</div>';
+      try {
+        const buf = new TextEncoder().encode(pw);
+        const hashBuf = await crypto.subtle.digest('SHA-1', buf);
+        const hex = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        const prefix = hex.slice(0, 5);
+        const suffix = hex.slice(5);
+        const res = await fetch('/api/tools/pwned', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefix }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Breach lookup failed');
+        const lines = String(data.range || '').split(String.fromCharCode(10));
+        let count = 0;
+        for (const rawLine of lines) {
+          const parts = rawLine.trim().split(':');
+          if (parts[0] === suffix) {
+            count = parseInt(parts[1] || '0', 10) || 0;
+            break;
+          }
+        }
+        if (inp) inp.value = '';
+        if (count > 0) {
+          out.innerHTML =
+            '<div style="padding:12px; border-radius:12px; border:1px solid rgba(248,113,113,0.45); background:rgba(127,29,29,0.22); color:#FCA5A5;">' +
+              '<strong>🚨 COMPROMISED PASSWORD!</strong> Seen <strong>' + esc(count.toLocaleString()) + '</strong> times in public data breaches. Do NOT use this password — generate a new one below!' +
+            '</div>';
+        } else {
+          out.innerHTML =
+            '<div style="padding:12px; border-radius:12px; border:1px solid rgba(16,185,129,0.45); background:rgba(16,185,129,0.12); color:#6EE7B7;">' +
+              '<strong>✅ NOT FOUND IN KNOWN BREACHES</strong> (SHA-1 prefix <code>' + esc(prefix) + '…</code> checked privately via k-Anonymity).' +
+            '</div>';
+        }
+      } catch (e) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Error: ' + esc(e.message) + '</div>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Check Leak'; }
+      }
+    }
+
+    document.getElementById('pwnedPassInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); checkPasswordBreach(); }
+    });
+
+    function generateStrongPassword() {
+      const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const lower = 'abcdefghijkmnopqrstuvwxyz';
+      const digits = '23456789';
+      const syms = '!@#$%^&*-_+=';
+      const all = upper + lower + digits + syms;
+      const bytes = new Uint32Array(24);
+      crypto.getRandomValues(bytes);
+      const chars = [
+        upper[bytes[0] % upper.length],
+        lower[bytes[1] % lower.length],
+        digits[bytes[2] % digits.length],
+        syms[bytes[3] % syms.length],
+      ];
+      for (let i = 4; i < 20; i++) {
+        chars.push(all[bytes[i] % all.length]);
+      }
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = bytes[i % bytes.length] % (i + 1);
+        const tmp = chars[i]; chars[i] = chars[j]; chars[j] = tmp;
+      }
+      const out = document.getElementById('genPassOut');
+      if (out) out.value = chars.join('');
+    }
+
+    function copyGeneratedPassword() {
+      const out = document.getElementById('genPassOut');
+      if (!out || !out.value) { generateStrongPassword(); }
+      const val = document.getElementById('genPassOut')?.value || '';
+      if (!val) return;
+      navigator.clipboard?.writeText(val).then(() => showToast('Strong password copied!'));
+    }
+
+    async function runNetworkXray() {
+      const btn = document.getElementById('btnNetXray');
+      const out = document.getElementById('netXrayOut');
+      if (btn) { btn.disabled = true; btn.textContent = 'Scanning…'; }
+      if (out) out.innerHTML = '<div class="muted">Inspecting live edge connection metadata…</div>';
+      try {
+        const res = await fetch('/api/tools/network');
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || 'Network X-Ray failed');
+        const notesHtml = (d.advice || []).map((a) => '<li style="margin:4px 0;">' + esc(a) + '</li>').join('');
+        out.innerHTML =
+          '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px; margin-bottom:10px;">' +
+            '<div style="padding:10px; border-radius:10px; background:#020A06; border:1px solid rgba(16,185,129,0.22);"><div class="muted">Public IP</div><div style="font-weight:700; font-family:ui-monospace,monospace; margin-top:2px; word-break:break-all;">' + esc(d.ip) + '</div></div>' +
+            '<div style="padding:10px; border-radius:10px; background:#020A06; border:1px solid rgba(16,185,129,0.22);"><div class="muted">ISP / Network</div><div style="font-weight:700; margin-top:2px;">' + esc(d.isp) + (d.asn ? ' (AS' + esc(d.asn) + ')' : '') + '</div></div>' +
+            '<div style="padding:10px; border-radius:10px; background:#020A06; border:1px solid rgba(16,185,129,0.22);"><div class="muted">Location</div><div style="font-weight:700; margin-top:2px;">' + esc(d.location) + '</div></div>' +
+            '<div style="padding:10px; border-radius:10px; background:#020A06; border:1px solid rgba(16,185,129,0.22);"><div class="muted">Transport Security</div><div style="font-weight:700; color:#34D399; margin-top:2px;">' + esc(d.tls_version) + ' · ' + esc(d.http_protocol) + '</div></div>' +
+          '</div>' +
+          '<div style="padding:10px 12px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.24); font-size:12px; color:#A7F3D0;">' +
+            '<strong>Edge POP:</strong> ' + esc(d.colo) + (d.rtt_ms != null ? ' · <strong>Latency:</strong> ' + esc(d.rtt_ms) + ' ms' : '') +
+            '<ul style="margin:6px 0 0 18px;">' + notesHtml + '</ul>' +
+          '</div>';
+      } catch (e) {
+        if (out) out.innerHTML = '<div class="muted" style="color:#F87171;">Error: ' + esc(e.message) + '</div>';
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📡 Run Network X-Ray'; }
+      }
+    }
+
     refreshFleet();
     setInterval(() => {
       if (!document.hidden && document.getElementById('tab-fleet')?.classList.contains('active')) {
@@ -3426,6 +3911,56 @@ export default {
       }
 
       return jsonResponse({ error: "Not found" }, 404);
+    }
+
+    // 2.9 Public PWA Manifest & App Icon (required before auth cookie for iOS/Android Home Screen install)
+    if (url.pathname === "/manifest.webmanifest" && request.method === "GET") {
+      const manifest = {
+        name: "JN AI — Security & AI Hub",
+        short_name: "JN AI",
+        description: "Private Cyber Defense, Scam Detector, Safe QR Scanner, Breach Check & Free AI Assistant",
+        start_url: "/",
+        scope: "/",
+        display: "standalone",
+        orientation: "portrait",
+        background_color: "#03100A",
+        theme_color: "#10B981",
+        icons: [
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+        ],
+      };
+      return new Response(JSON.stringify(manifest, null, 2), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/manifest+json; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
+    if (url.pathname === "/icon.svg" && request.method === "GET") {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="25%" r="80%">
+      <stop offset="0%" stop-color="#0D3B28"/>
+      <stop offset="100%" stop-color="#03100A"/>
+    </radialGradient>
+    <linearGradient id="shield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M256 76L112 138V248C112 346 174 422 256 446C338 422 400 346 400 248V138L256 76Z" fill="#072216" stroke="url(#shield)" stroke-width="22"/>
+  <path d="M196 260L238 302L322 204" fill="none" stroke="#34D399" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+      return new Response(svg, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
+        },
+      });
     }
 
     // 3. Operator Portal Authentication (PORTAL_PASSWORD + isolated per-session signed cookie)
@@ -3826,6 +4361,77 @@ export default {
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Auto-fix failed" }, 400);
       }
+    }
+
+    if (url.pathname === "/api/tools/pwned" && request.method === "POST") {
+      let body: { prefix?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON" }, 400);
+      }
+      const prefix = String(body.prefix ?? "").trim().toUpperCase();
+      if (!/^[0-9A-F]{5}$/.test(prefix)) {
+        return jsonResponse({ error: "prefix must be exactly 5 hexadecimal characters (SHA-1 k-anonymity)" }, 400);
+      }
+      try {
+        const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+          headers: {
+            "Add-Padding": "true",
+            "User-Agent": "JN-AI-Security-Portal/2.0",
+          },
+        });
+        if (!res.ok) {
+          return jsonResponse({ error: `HIBP API HTTP ${res.status}` }, 502);
+        }
+        const range = await res.text();
+        return jsonResponse({ ok: true, prefix, range });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Breach check failed" }, 502);
+      }
+    }
+
+    if (url.pathname === "/api/tools/network" && request.method === "GET") {
+      const cf = (request as unknown as { cf?: Record<string, unknown> }).cf ?? {};
+      const ip = request.headers.get("CF-Connecting-IP") || "Unknown";
+      const isp = String(cf.asOrganization || "Unknown ISP");
+      const asn = cf.asn ? String(cf.asn) : "";
+      const city = String(cf.city || "");
+      const region = String(cf.region || "");
+      const country = String(cf.country || "");
+      const location = [city, region, country].filter(Boolean).join(", ") || "Unknown";
+      const tlsVersion = String(cf.tlsVersion || "TLS");
+      const httpProtocol = String(cf.httpProtocol || "HTTPS");
+      const colo = String(cf.colo || "Cloudflare Edge");
+      const rttMs = typeof cf.clientTcpRtt === "number" ? cf.clientTcpRtt : null;
+      const lowerIsp = isp.toLowerCase();
+      const vpnHints = ["vpn", "mullvad", "nord", "proton", "cloudflare", "m247", "digitalocean", "hetzner", "ovh", "amazon", "google cloud", "oracle", "linode", "vultr", "datacamp", "private internet"];
+      const looksLikeVpn = vpnHints.some((k) => lowerIsp.includes(k));
+      const advice: string[] = [];
+      if (tlsVersion.includes("1.3")) {
+        advice.push("Modern TLS 1.3 encryption is active between your phone and JN AI.");
+      } else {
+        advice.push(`Connection uses ${tlsVersion}. Keep your browser/OS updated for TLS 1.3.`);
+      }
+      if (looksLikeVpn) {
+        advice.push("Your exit IP belongs to a cloud/VPN provider — great if you intentionally enabled a VPN.");
+      } else {
+        advice.push("Your direct ISP/carrier IP is visible. On public café/airport/hotel Wi-Fi, turn on a trusted VPN before banking.");
+      }
+      advice.push("Never enter passwords on websites reached from unknown QR codes or SMS links without scanning them here first.");
+      return jsonResponse({
+        ok: true,
+        ip,
+        isp,
+        asn,
+        location,
+        tls_version: tlsVersion,
+        http_protocol: httpProtocol,
+        colo,
+        rtt_ms: rttMs,
+        looks_like_vpn: looksLikeVpn,
+        advice,
+      });
     }
 
     if (url.pathname === "/api/threat/url" && request.method === "POST") {
