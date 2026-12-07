@@ -280,17 +280,50 @@ function checkAndRecordRateLimit(
 
 function needsLiveWebSearch(query: string): boolean {
   const q = query.toLowerCase();
-  // Skip pure evergreen coding / Excel / generic troubleshooting prompts unless time-sensitive
   const liveSignals = [
     /\b(2025|2026|2027|2028)\b/,
     /\bcve-\d{4}-\d+\b/,
-    /\b(pre[cç]o|price|cost|valor|quanto custa|msrp|cotac[aã]o|cota[cç][aã]o|d[oó]lar|euro|bitcoin|btc|eth|stock|a[cç][oõ]es)\b/,
-    /\b(hoje|today|agora|now|atual|atualmente|current|currently|latest|recent|recente|novo|nova|lan[cç]amento|release date|lan[cç]ado)\b/,
-    /\b(not[ií]cia|noticias|news|weather|clima|previs[aã]o|placar|score|resultado|elei[cç][aã]o|outage|fora do ar|down right now)\b/,
-    /\b(iphone\s*\d+|galaxy\s*s\d+|macbook|rtx\s*\d+|nvidia|apple|tesla|openai|anthropic|gemini\s*\d|claude\s*\d)\b/,
-    /\b(pesquise|busque|search|google|compare|melhor|best\s+\w+\s+(in|em|for|para))\b/,
+    /\b(pre[cç]o|price|cost|valor|quanto custa|msrp|cotac[aã]o|cota[cç][aã]o|d[oó]lar|euro|bitcoin|btc|eth|stock|a[cç][oõ]es|bolsa|ibovespa|nasdaq|selic)\b/,
+    /\b(hoje|today|agora|now|atual|atualmente|current|currently|latest|recent|recente|novo|nova|lan[cç]amento|release date|lan[cç]ado|ontem|yesterday|semana|m[eê]s|ano|year|data|date)\b/,
+    /\b(not[ií]cia|not[ií]cias|noticias|news|manchete|manchetes|headlines|breaking|ultimas|[uú]ltimas|aconteceu|acontecendo|happened|happening)\b/,
+    /\b(weather|clima|previs[aã]o|placar|score|resultado|elei[cç][aã]o|elei[cç][oõ]es|elections|presidente|president|guerra|war|copa|campe[aã]o|champion|vencedor|winner|outage|fora do ar|down right now)\b/,
+    /\b(iphone\s*\d+|galaxy\s*s\d+|macbook|rtx\s*\d+|nvidia|apple|tesla|openai|anthropic|gemini\s*\d|claude\s*\d|brasil|brazil|eua|usa|mundo|world)\b/,
+    /\b(pesquise|busque|search|google|compare|melhor|best\s+\w+\s+(in|em|for|para)|quem [eé]|who is)\b/,
   ];
   return liveSignals.some((re) => re.test(q));
+}
+
+function decodeXmlEntities(s: string): string {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseRssHeadlines(xml: string, limit = 6): string[] {
+  const out: string[] = [];
+  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const block = m[1];
+    const titleM = block.match(/<title>([\s\S]*?)<\/title>/i);
+    const pubM = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i);
+    const srcM = block.match(/<source[^>]*>([\s\S]*?)<\/source>/i);
+    const title = titleM ? decodeXmlEntities(titleM[1]) : "";
+    if (!title) continue;
+    const pub = pubM ? decodeXmlEntities(pubM[1]).replace(/\s+GMT$/i, " UTC") : "";
+    const src = srcM ? decodeXmlEntities(srcM[1]) : "";
+    const meta = [src, pub].filter(Boolean).join(" · ");
+    out.push(meta ? `${title} (${meta})` : title);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 async function fetchSmartWebContext(
@@ -396,23 +429,118 @@ async function fetchSmartWebContext(
     }
   }
 
-  // 3C. Zero-key best-effort DuckDuckGo fallback
+  // 3C. Zero-key Real-Time News & Web Search (Bing News RSS + BBC/G1 Top Headlines + Google News RSS — 100% free & unblocked on Cloudflare Edge!)
+  const isPtQuery =
+    /[áàâãéêíóôõúç]/i.test(cleanQ) ||
+    /\b(hoje|agora|not[ií]cias|brasil|qual|quem|como|quanto|d[oó]lar|ano|mundo|guerra|presidente|jogo|manchetes|ultimas)\b/i.test(cleanQ);
+  const isGenericTopNews =
+    /^(quais\s+(s[aã]o\s+)?(as\s+)?)?(principais\s+|ultimas\s+|[uú]ltimas\s+)?(not[ií]cias|manchetes|news|headlines|breaking news|top news|what'?s happening)(\s+(de\s+)?(hoje|today|agora|now|atuais|no brasil|do brasil|no mundo|in the world|in us|in the us))?[?!.\s]*$/i.test(cleanQ);
+
+  // 3C-1: Generic "top news today" -> live BBC Brasil / G1 / BBC World RSS (instant, never blocked!)
+  if (snippets.length === 0 && isGenericTopNews) {
+    const feedUrls = isPtQuery
+      ? ["https://feeds.bbci.co.uk/portuguese/rss.xml", "https://g1.globo.com/rss/g1/"]
+      : ["https://feeds.bbci.co.uk/news/world/rss.xml", "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"];
+    for (const feedUrl of feedUrls) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4000);
+        const fr = await fetch(feedUrl, {
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; JNAI-RSS/2.0)", Accept: "application/rss+xml, application/xml, text/xml" },
+          signal: ctrl.signal,
+        });
+        clearTimeout(t);
+        if (fr.ok) {
+          const xml = await fr.text();
+          snippets = parseRssHeadlines(xml, 7);
+          if (snippets.length > 0) {
+            source = feedUrl.includes("bbc") ? "BBC News Live" : feedUrl.includes("g1") ? "G1 News Live" : "NYT World Live";
+            break;
+          }
+        }
+      } catch {
+        // try next feed
+      }
+    }
+  }
+
+  // 3C-2: Topic-specific live news search -> Bing News RSS + Google News RSS
+  if (snippets.length === 0) {
+    const searchFeeds = isPtQuery
+      ? [
+          { name: "Bing News Live", url: `https://www.bing.com/news/search?q=${encodeURIComponent(cleanQ)}&format=rss&mkt=pt-BR` },
+          { name: "Google News Live", url: `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQ)}&hl=pt-BR&gl=BR&ceid=BR:pt-419` },
+        ]
+      : [
+          { name: "Bing News Live", url: `https://www.bing.com/news/search?q=${encodeURIComponent(cleanQ)}&format=rss&mkt=en-US` },
+          { name: "Google News Live", url: `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQ)}&hl=en-US&gl=US&ceid=US:en` },
+        ];
+    for (const sf of searchFeeds) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4000);
+        const sr = await fetch(sf.url, {
+          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36", Accept: "application/rss+xml, application/xml, text/xml" },
+          signal: ctrl.signal,
+        });
+        clearTimeout(t);
+        if (sr.ok) {
+          const xml = await sr.text();
+          snippets = parseRssHeadlines(xml, 6);
+          if (snippets.length > 0) {
+            source = sf.name;
+            break;
+          }
+        }
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  // 3D. Zero-key Wikipedia Search API fallback (for factual / entity lookups)
+  if (snippets.length === 0) {
+    try {
+      const isPt = /[áàâãéêíóôõúç]/i.test(cleanQ) || /\b(qual|quem|como|brasil|hoje|atual)\b/i.test(cleanQ);
+      const wikiHost = isPt ? "pt.wikipedia.org" : "en.wikipedia.org";
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      const wr = await fetch(
+        `https://${wikiHost}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQ)}&utf8=&format=json&srlimit=4`,
+        { headers: { "User-Agent": "JNAI-Portal/2.0 (https://ai.jeannevesit.com)" }, signal: ctrl.signal },
+      );
+      clearTimeout(t);
+      if (wr.ok) {
+        const wj = (await wr.json()) as { query?: { search?: Array<{ title?: string; snippet?: string }> } };
+        for (const item of wj.query?.search ?? []) {
+          if (item.title && item.snippet) {
+            snippets.push(`${item.title}: ${decodeXmlEntities(item.snippet)}`);
+          }
+        }
+        if (snippets.length > 0) source = "Wikipedia Live";
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3E. Zero-key DuckDuckGo Instant Answer JSON fallback
   if (snippets.length === 0) {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 3500);
-      const ddg = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(cleanQ), {
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; JNAI/1.0)" },
+      const t = setTimeout(() => ctrl.abort(), 3000);
+      const ddg = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQ)}&format=json&no_html=1&skip_disambig=1`, {
+        headers: { "User-Agent": "JNAI-Portal/2.0" },
         signal: ctrl.signal,
       });
       clearTimeout(t);
       if (ddg.ok) {
-        const htmlTxt = await ddg.text();
-        snippets = [...htmlTxt.matchAll(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)]
-          .slice(0, 5)
-          .map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim())
-          .filter(Boolean);
-        if (snippets.length > 0) source = "DuckDuckGo";
+        const dj = (await ddg.json()) as { AbstractText?: string; Heading?: string; RelatedTopics?: Array<{ Text?: string }> };
+        if (dj.AbstractText) snippets.push(`${dj.Heading || "Summary"}: ${dj.AbstractText}`);
+        for (const rt of (dj.RelatedTopics ?? []).slice(0, 3)) {
+          if (rt.Text) snippets.push(rt.Text);
+        }
+        if (snippets.length > 0) source = "DuckDuckGo Instant";
       }
     } catch {
       // ignore timeout
@@ -3696,27 +3824,47 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         }
         hint.style.display = 'block';
         if (isIos) {
+          const isIosChrome = /CriOS/i.test(ua);
+          const chromeBlock =
+            '<div style="margin-bottom:12px;">' +
+              '<div style="font-weight:800; font-size:13.5px; color:#34D399; margin-bottom:7px;">🌐 Google Chrome (iPhone)' + (isIosChrome ? ' — Your Current Browser' : '') + '</div>' +
+              '<div style="display:flex; flex-direction:column; gap:7px; font-size:13px; line-height:1.45;">' +
+                '<div style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                  '<span style="min-width:24px; height:24px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">1</span>' +
+                  '<div>Tap the <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">⬆️ Share</strong> icon at the top-right of the address bar</div>' +
+                '</div>' +
+                '<div style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                  '<span style="min-width:24px; height:24px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">2</span>' +
+                  '<div>Scroll down and tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">＋ Add to Home Screen</strong> → <strong>Add</strong></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          const safariBlock =
+            '<div style="margin-bottom:10px;">' +
+              '<div style="font-weight:800; font-size:13.5px; color:#34D399; margin-bottom:7px;">🧭 Safari (iPhone)' + (!isIosChrome ? ' — Your Current Browser' : '') + '</div>' +
+              '<div style="display:flex; flex-direction:column; gap:7px; font-size:13px; line-height:1.45;">' +
+                '<div style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                  '<span style="min-width:24px; height:24px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">1</span>' +
+                  '<div>Tap the <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">≡</strong> menu next to <strong>ai.jeannevesit.com</strong> <span style="color:#8FB6A2;">(or <strong>•••</strong> / Share icon on older iOS)</span></div>' +
+                '</div>' +
+                '<div style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                  '<span style="min-width:24px; height:24px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">2</span>' +
+                  '<div>Tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">⬆️ Share</strong></div>' +
+                '</div>' +
+                '<div style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
+                  '<span style="min-width:24px; height:24px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">3</span>' +
+                  '<div>Scroll down and tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">＋ Add to Home Screen</strong> → <strong>Add</strong></div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
           hint.innerHTML =
-            '<div style="font-weight:800; font-size:14px; color:#34D399; margin-bottom:10px;">📱 3 Quick Taps to Add JN AI on iPhone Safari</div>' +
-            '<div style="display:flex; flex-direction:column; gap:10px; font-size:13px; line-height:1.45;">' +
-              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
-                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">1</span>' +
-                '<div>Tap the <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">≡</strong> menu next to <strong>ai.jeannevesit.com</strong> <span style="color:#8FB6A2;">(or <strong>•••</strong> / Share icon on older iOS)</span></div>' +
-              '</div>' +
-              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
-                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">2</span>' +
-                '<div>Tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">⬆️ Share</strong></div>' +
-              '</div>' +
-              '<div style="display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.2);">' +
-                '<span style="min-width:26px; height:26px; border-radius:50%; background:#10B981; color:#021009; font-weight:800; display:inline-flex; align-items:center; justify-content:center;">3</span>' +
-                '<div>Scroll down and tap <strong style="padding:2px 7px; border-radius:6px; background:#0F291E; border:1px solid #34D399; color:#fff;">＋ Add to Home Screen</strong> → <strong>Add</strong></div>' +
-              '</div>' +
-            '</div>' +
-            '<div style="font-size:11.5px; color:#8FB6A2; margin-top:9px;">Apple requires these 3 taps in Safari to save web apps without going through the App Store.</div>';
+            '<div style="font-weight:800; font-size:14.5px; color:#F8FAFC; margin-bottom:10px;">📲 How to Add JN AI to Your iPhone Home Screen</div>' +
+            (isIosChrome ? (chromeBlock + safariBlock) : (safariBlock + chromeBlock)) +
+            '<div style="font-size:11.5px; color:#8FB6A2;">Apple requires adding web apps via Share → Add to Home Screen on iPhone.</div>';
         } else {
           hint.innerHTML =
-            '<div style="font-weight:800; font-size:14px; color:#34D399; margin-bottom:8px;">📲 Install JN AI on Android / Desktop</div>' +
-            '<div style="font-size:13px; line-height:1.5;">Tap the browser menu <strong>(⋮)</strong> in the top-right corner and tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.</div>';
+            '<div style="font-weight:800; font-size:14px; color:#34D399; margin-bottom:8px;">📲 Install JN AI on Android / Google Chrome</div>' +
+            '<div style="font-size:13px; line-height:1.55;">Tap the browser menu <strong>(⋮)</strong> or <strong>⬆️ Share</strong> button and choose <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.</div>';
         }
       }
     }
@@ -4857,11 +5005,14 @@ export default {
         }
       }
 
-      const today = new Date().toISOString().slice(0, 10);
+      const nowDate = new Date();
+      const today = nowDate.toISOString().slice(0, 10);
+      const currentYear = nowDate.getUTCFullYear();
+      const todayHuman = nowDate.toUTCString();
       const sysPrompt =
-        "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, and general assistant built into ai.jeannevesit.com. Today's date is " +
-        today +
-        ". Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." +
+        "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, news, and general assistant built into ai.jeannevesit.com.\n" +
+        `CRITICAL REAL-TIME CLOCK: Today's exact current date is ${today} (${todayHuman}), and the current year is ${currentYear}. ALWAYS trust this real-time server clock over your older training cutoff — NEVER claim the current year is 2023 or 2024 or that you do not know today's date.\n` +
+        "When Live Web Search Results are provided below, treat them as authoritative real-time information from today, summarize the key facts clearly, and mention sources/dates naturally. Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." +
         webInfo.context;
 
       // BYOK 1: Google Gemini 2.5 Flash (+ built-in Google Search Grounding & Vision)
