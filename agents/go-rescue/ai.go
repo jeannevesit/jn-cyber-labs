@@ -263,6 +263,32 @@ func portableLLMInfo() map[string]string {
 	}
 }
 
+func detectOllamaFirstModel() string {
+	client := &http.Client{Timeout: 650 * time.Millisecond}
+	resp, err := client.Get("http://127.0.0.1:11434/api/tags")
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return ""
+	}
+	var parsed struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 128*1024)).Decode(&parsed); err != nil {
+		return ""
+	}
+	for _, m := range parsed.Models {
+		if strings.TrimSpace(m.Name) != "" {
+			return strings.TrimSpace(m.Name)
+		}
+	}
+	return ""
+}
+
 func detectLocalLLM() string {
 	portableLLM.mu.Lock()
 	st := portableLLM.status
@@ -271,7 +297,7 @@ func detectLocalLLM() string {
 	portableLLM.mu.Unlock()
 
 	if st == "ready" || isLlamaHealthOK(8081) {
-		prefix := "Local Llama"
+		prefix := "Local AI"
 		if src == "usb" {
 			prefix = "USB Offline AI"
 		}
@@ -284,24 +310,18 @@ func detectLocalLLM() string {
 		if src == "usb" {
 			return fmt.Sprintf("Loading USB Offline AI (%s)...", mName)
 		}
-		return fmt.Sprintf("Loading Local Llama (%s)...", mName)
+		return fmt.Sprintf("Loading Local AI (%s)...", mName)
+	}
+
+	if ollamaModel := detectOllamaFirstModel(); ollamaModel != "" {
+		return fmt.Sprintf("Ollama (%s · localhost:11434)", ollamaModel)
 	}
 
 	client := &http.Client{Timeout: 650 * time.Millisecond}
-	endpoints := []struct {
-		label string
-		url   string
-	}{
-		{"Ollama (localhost:11434)", "http://127.0.0.1:11434/api/tags"},
-		{"LM Studio (localhost:1234)", "http://127.0.0.1:1234/v1/models"},
-	}
-	for _, ep := range endpoints {
-		resp, err := client.Get(ep.url)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-				return ep.label
-			}
+	if resp, err := client.Get("http://127.0.0.1:1234/v1/models"); err == nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			return "LM Studio (localhost:1234)"
 		}
 	}
 	return ""

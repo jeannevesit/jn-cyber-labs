@@ -413,8 +413,20 @@ func main() {
 		if effectiveMode == "local_llm" || effectiveMode == "auto" {
 			localURL := req.LocalURL
 			model := req.Model
+			pInfo := portableLLMInfo()
+			hasManagedLocal := isLlamaHealthOK(portableLLM.port)
+
+			// In Auto mode: use managed USB/Downloaded Local AI first; otherwise prefer Free Cloud AI when online
+			// so background Ollama/LM Studio without matching models never breaks chat!
+			if effectiveMode == "auto" && !hasManagedLocal && localURL == "" && checkInternetOnline() {
+				if ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req); err == nil {
+					writeJSON(w, 200, map[string]string{"provider": label, "answer": ans})
+					return
+				}
+			}
+
 			if localURL == "" {
-				if isLlamaHealthOK(portableLLM.port) {
+				if hasManagedLocal {
 					localURL = fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", portableLLM.port)
 					if model == "" {
 						model = portableLLM.modelName
@@ -422,35 +434,39 @@ func main() {
 							model = "local-model"
 						}
 					}
-				} else {
-					detected := detectLocalLLM()
-					if strings.Contains(detected, "11434") {
-						localURL = "http://127.0.0.1:11434/v1/chat/completions"
-						if model == "" {
-							model = "qwen2.5:3b"
-						}
-					} else if strings.Contains(detected, "1234") {
-						localURL = "http://127.0.0.1:1234/v1/chat/completions"
-						if model == "" {
-							model = "local-model"
-						}
+				} else if ollamaModel := detectOllamaFirstModel(); ollamaModel != "" {
+					localURL = "http://127.0.0.1:11434/v1/chat/completions"
+					if model == "" {
+						model = ollamaModel
+					}
+				} else if strings.Contains(detectLocalLLM(), "1234") {
+					localURL = "http://127.0.0.1:1234/v1/chat/completions"
+					if model == "" {
+						model = "local-model"
 					}
 				}
 			}
 			if localURL != "" {
 				ans, err := askLocalOpenAICompat(r.Context(), localURL, model, sysCtx, req)
 				if err == nil {
-					provider := "Local Meta Llama (Offline)"
-					if portableLLMInfo()["source"] == "usb" {
-						provider = "USB Offline AI (Qwen3.5)"
+					provider := "Local Offline AI"
+					if pInfo["source"] == "usb" {
+						provider = "USB Offline AI (Pendrive)"
 					}
 					if strings.Contains(localURL, "11434") {
-						provider = "Ollama (Local)"
+						provider = "Ollama (" + model + ")"
 					} else if strings.Contains(localURL, "1234") {
 						provider = "LM Studio (Local)"
 					}
 					writeJSON(w, 200, map[string]string{"provider": provider, "answer": ans})
 					return
+				}
+				// Graceful automatic fallback to Free Cloud AI if local server failed in Auto mode!
+				if effectiveMode == "auto" {
+					if ansCloud, labelCloud, errCloud := askJNCloudLlama(r.Context(), sysCtx, req); errCloud == nil {
+						writeJSON(w, 200, map[string]string{"provider": labelCloud, "answer": ansCloud})
+						return
+					}
 				}
 				writeJSON(w, 200, map[string]string{
 					"provider": "Local AI Error",
@@ -458,7 +474,6 @@ func main() {
 				})
 				return
 			}
-			// No local/USB LLM running: automatically use free JN Cloud AI (Meta Llama 3.3 70B Fast) directly!
 			if effectiveMode == "auto" {
 				ans, label, err := askJNCloudLlama(r.Context(), sysCtx, req)
 				if err == nil {
