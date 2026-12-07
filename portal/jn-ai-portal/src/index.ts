@@ -222,6 +222,154 @@ async function runCloudflareFreeAI(
   throw new Error(lastErr instanceof Error ? lastErr.message : "Workers AI returned an empty response.");
 }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function parseImageDataUrl(dataUrl: string): { mime: string; bytes: Uint8Array } | null {
+  if (!dataUrl.startsWith("data:image/")) return null;
+  const comma = dataUrl.indexOf(",");
+  const semi = dataUrl.indexOf(";");
+  if (comma < 0 || semi < 0 || semi > comma) return null;
+  const mime = dataUrl.slice(5, semi) || "image/jpeg";
+  try {
+    const raw = atob(dataUrl.slice(comma + 1));
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return { mime, bytes };
+  } catch {
+    return null;
+  }
+}
+
+async function normalizeAiImageOutput(out: unknown): Promise<string> {
+  if (!out) return "";
+  if (out instanceof Uint8Array) {
+    return out.length > 64 ? `data:image/jpeg;base64,${uint8ToBase64(out)}` : "";
+  }
+  if (out instanceof ArrayBuffer) {
+    const u8 = new Uint8Array(out);
+    return u8.length > 64 ? `data:image/jpeg;base64,${uint8ToBase64(u8)}` : "";
+  }
+  const obj = out as Record<string, unknown>;
+  if (typeof obj.image === "string" && obj.image.length > 64) {
+    return obj.image.startsWith("data:image/") ? obj.image : `data:image/jpeg;base64,${obj.image}`;
+  }
+  if (typeof ReadableStream !== "undefined" && out instanceof ReadableStream) {
+    const ab = await new Response(out).arrayBuffer();
+    const u8 = new Uint8Array(ab);
+    return u8.length > 64 ? `data:image/jpeg;base64,${uint8ToBase64(u8)}` : "";
+  }
+  return "";
+}
+
+async function runCloudflareImageAI(
+  ai: { run: (model: string, input: Record<string, unknown>) => Promise<unknown> },
+  rawPrompt: string,
+  imageDataUrl: string,
+): Promise<{ imageDataUrl: string; model: string; promptUsed: string }> {
+  const cleanPrompt = rawPrompt.trim().slice(0, 1200);
+  const parsedImg = imageDataUrl ? parseImageDataUrl(imageDataUrl) : null;
+
+  // Convert conversational PT/EN chat instructions into a crisp English FLUX visual prompt
+  let visualPrompt = cleanPrompt;
+  try {
+    const promptRefine = await ai.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+      messages: [
+        {
+          role: "system",
+          content: parsedImg
+            ? "Convert the user's request (in any language) into a concise, direct English image-editing instruction for FLUX.2 (max 55 words). Keep the exact edit requested (e.g., change background, add/remove element, adjust style/colors, clean up). Output ONLY the English visual instruction, no quotes or commentary."
+            : "Convert the user's request (in any language) into a vivid, clear English text-to-image prompt for FLUX (max 65 words). Output ONLY the English visual prompt, no quotes or commentary.",
+        },
+        { role: "user", content: cleanPrompt },
+      ],
+      max_tokens: 120,
+    });
+    const refined = String((promptRefine as { response?: string })?.response ?? "").trim().replace(/^["']|["']$/g, "");
+    if (refined.length >= 8) visualPrompt = refined.slice(0, 900);
+  } catch {
+    // keep raw prompt
+  }
+
+  // 1. Image-to-Image Editing with FLUX.2 [klein] 4B / 9B multipart input_image_0
+  if (parsedImg) {
+    const flux2Models = [
+      { id: "@cf/black-forest-labs/flux-2-klein-4b", label: "FLUX.2 Klein 4B (AI Image Edit)" },
+      { id: "@cf/black-forest-labs/flux-2-klein-9b", label: "FLUX.2 Klein 9B (AI Image Edit)" },
+    ];
+    for (const m of flux2Models) {
+      try {
+        const form = new FormData();
+        form.append("prompt", visualPrompt);
+        form.append("width", "1024");
+        form.append("height", "1024");
+        const ext = parsedImg.mime.includes("png") ? "png" : "jpg";
+        form.append("input_image_0", new Blob([parsedImg.bytes], { type: parsedImg.mime }), `input.${ext}`);
+        const formResp = new Response(form);
+        const ct = formResp.headers.get("content-type") || "";
+        const out = await ai.run(m.id, {
+          multipart: {
+            body: formResp.body,
+            contentType: ct,
+          },
+        });
+        const imgOut = await normalizeAiImageOutput(out);
+        if (imgOut) return { imageDataUrl: imgOut, model: m.label, promptUsed: visualPrompt };
+      } catch {
+        // try next FLUX.2 variant or Vision+FLUX.1 fallback
+      }
+    }
+
+    // Fallback: Vision description of uploaded image + requested edit -> FLUX.1 Schnell
+    try {
+      const visDesc = await ai.run("@cf/meta/llama-3.2-11b-vision-instruct", {
+        messages: [
+          {
+            role: "user",
+            content: `Describe this image visually in 45 words, then apply this requested modification to the description: "${visualPrompt}". Output ONLY the final combined visual image prompt in English.`,
+          },
+        ],
+        image: imageDataUrl,
+        max_tokens: 140,
+      });
+      const combinedPrompt = String((visDesc as { response?: string })?.response ?? "").trim() || visualPrompt;
+      const f1 = await ai.run("@cf/black-forest-labs/flux-1-schnell", { prompt: combinedPrompt.slice(0, 1500), steps: 4 });
+      const imgOut = await normalizeAiImageOutput(f1);
+      if (imgOut) return { imageDataUrl: imgOut, model: "Llama Vision + FLUX.1 Schnell (Image Transform)", promptUsed: combinedPrompt };
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. Text-to-Image Generation with FLUX.1 Schnell (12B) + FLUX.2 Klein 4B fallback
+  try {
+    const f1 = await ai.run("@cf/black-forest-labs/flux-1-schnell", { prompt: visualPrompt.slice(0, 1800), steps: 4 });
+    const imgOut = await normalizeAiImageOutput(f1);
+    if (imgOut) return { imageDataUrl: imgOut, model: "FLUX.1 Schnell 12B", promptUsed: visualPrompt };
+  } catch {
+    // fall through to FLUX.2 Klein 4B
+  }
+
+  const form = new FormData();
+  form.append("prompt", visualPrompt);
+  form.append("width", "1024");
+  form.append("height", "1024");
+  const formResp = new Response(form);
+  const ct = formResp.headers.get("content-type") || "";
+  const f2 = await ai.run("@cf/black-forest-labs/flux-2-klein-4b", {
+    multipart: { body: formResp.body, contentType: ct },
+  });
+  const imgOut2 = await normalizeAiImageOutput(f2);
+  if (imgOut2) return { imageDataUrl: imgOut2, model: "FLUX.2 Klein 4B", promptUsed: visualPrompt };
+  throw new Error("Could not generate or edit image right now. Please try a clearer description.");
+}
+
 // FinOps Scale Controls: Per-session sliding-window rate limits (0 KV reads/writes!)
 // 100 free msgs/hr total: first 25 on flagship models (70B/32B/26B), then smooth auto-downgrade to Llama 3.1 8B Fast!
 const CHAT_PRO_LIMIT_PER_HOUR = 25;
@@ -862,7 +1010,7 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; form-action 'self'; frame-ancestors 'none';"
+      ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' blob: data: https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; form-action 'self'; frame-ancestors 'none';"
       : "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
@@ -2533,6 +2681,45 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     body.theme-light .privacy-badge { background: #F0FDF7; color: #334155; border-color: rgba(5, 150, 105, 0.22); }
     body.theme-light .plat-row svg, body.theme-light .privacy-badge svg { color: #059669; }
     body.theme-light code { color: #0369A1; }
+    .studio-toolbar {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 10px;
+      -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+    }
+    .studio-tool-btn {
+      flex-shrink: 0; padding: 7px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 700;
+      border: 1px solid rgba(148, 163, 184, 0.26); background: rgba(15, 23, 20, 0.9);
+      color: #CBD5E1; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .studio-tool-btn.active {
+      border-color: #10B981; background: rgba(16, 185, 129, 0.18); color: #34D399;
+    }
+    .studio-subbar {
+      margin-top: 8px; padding: 9px 11px; border-radius: 10px;
+      background: rgba(6, 14, 10, 0.85); border: 1px solid rgba(16, 185, 129, 0.22);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px;
+    }
+    .studio-stage-wrap {
+      position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden;
+      border: 1px solid rgba(16, 185, 129, 0.35); background: #050907;
+      display: flex; justify-content: center; align-items: center; max-height: 68vh; overflow-y: auto;
+    }
+    .studio-canvas-box {
+      position: relative; display: inline-block; max-width: 100%; line-height: 0;
+    }
+    #studioBaseCanvas {
+      display: block; max-width: 100%; height: auto; background: #FFFFFF;
+    }
+    #studioOverlayCanvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair;
+    }
+    .ai-dl-card {
+      margin-top: 10px; padding: 10px 12px; border-radius: 11px;
+      background: rgba(16, 185, 129, 0.11); border: 1px solid rgba(16, 185, 129, 0.38);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    body.theme-light .studio-tool-btn { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+    body.theme-light .studio-tool-btn.active { background: #ECFDF5; color: #047857; border-color: #10B981; }
+    body.theme-light .studio-subbar { background: #F8FAFC; border-color: #CBD5E1; color: #0F172A; }
   </style>
 </head>
 <body>
@@ -2830,6 +3017,109 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       </div>
 
       <div class="threat-grid">
+        <div class="card" id="pdfImageStudioCard" style="grid-column: 1 / -1;">
+          <div class="row" style="justify-content:space-between; align-items:flex-start; gap:10px;">
+            <div>
+              <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg> PDF &amp; IMAGE STUDIO · EDIT, SIGN, REDACT &amp; AI TRANSFORM</div>
+              <div class="title">Edit PDFs &amp; Images, Replace Text, Sign with Finger &amp; Hide Private Data</div>
+              <div class="notes">Open any PDF or photo(s) to cover &amp; replace text, sign on screen, black-out sensitive CPF/account data before sharing, rotate/delete/merge pages, or edit with AI.</div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <input type="file" id="studioFileInput" accept=".pdf,application/pdf,image/*" multiple style="display:none;" />
+              <input type="file" id="studioMergeInput" accept=".pdf,application/pdf,image/*" multiple style="display:none;" />
+              <button class="btn sm" type="button" onclick="document.getElementById('studioFileInput').click()">Open PDF / Image</button>
+              <button class="btn sec sm" type="button" onclick="openStudioBlankAi()">AI Create Image</button>
+            </div>
+          </div>
+          <div class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Local browser PDF-Lib &amp; Canvas engine — files stay on your device unless you tap AI Edit</div>
+
+          <div id="studioWorkspace" style="display:none; margin-top:10px;">
+            <div class="studio-toolbar" role="tablist">
+              <button type="button" class="studio-tool-btn active" data-smode="text" onclick="setStudioMode('text')">✏️ Add / Replace Text</button>
+              <button type="button" class="studio-tool-btn" data-smode="draw" onclick="setStudioMode('draw')">✒️ Sign / Draw</button>
+              <button type="button" class="studio-tool-btn" data-smode="redact" onclick="setStudioMode('redact')">⬛ Privacy Redact</button>
+              <button type="button" class="studio-tool-btn" data-smode="pages" onclick="setStudioMode('pages')">📄 Pages &amp; Merge</button>
+              <button type="button" class="studio-tool-btn" data-smode="ai" onclick="setStudioMode('ai')">✨ AI Edit / Rewrite</button>
+            </div>
+
+            <div id="studioOptText" class="studio-subbar">
+              <input id="studioTextInput" class="inp" type="text" placeholder="Type new text, then tap anywhere on the document below…" style="flex:1; min-width:180px; padding:6px 10px; font-size:12.5px;" />
+              <select id="studioTextSize" class="inp" style="width:auto; min-width:74px; padding:6px 8px; font-size:12px;">
+                <option value="12">12 pt</option>
+                <option value="16" selected>16 pt</option>
+                <option value="22">22 pt</option>
+                <option value="30">30 pt</option>
+              </select>
+              <select id="studioTextColor" class="inp" style="width:auto; min-width:90px; padding:6px 8px; font-size:12px;">
+                <option value="#0F172A">Black</option>
+                <option value="#1D4ED8">Blue</option>
+                <option value="#047857">Emerald</option>
+                <option value="#DC2626">Red</option>
+                <option value="#FFFFFF">White</option>
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:12px; color:#A7F3D0;">
+                <input type="checkbox" id="studioTextWhiteout" checked /> Cover old text (Whiteout)
+              </label>
+            </div>
+
+            <div id="studioOptDraw" class="studio-subbar" style="display:none;">
+              <span class="muted">Draw signature or notes directly on the page with your finger:</span>
+              <select id="studioInkColor" class="inp" style="width:auto; min-width:110px; padding:6px 8px; font-size:12px;">
+                <option value="#1E3A8A">Blue Signature</option>
+                <option value="#0F172A">Black Ink</option>
+                <option value="#DC2626">Red Markup</option>
+                <option value="#10B981">Emerald</option>
+              </select>
+              <select id="studioInkWidth" class="inp" style="width:auto; min-width:85px; padding:6px 8px; font-size:12px;">
+                <option value="2">Fine</option>
+                <option value="3.5" selected>Medium</option>
+                <option value="6">Bold</option>
+              </select>
+            </div>
+
+            <div id="studioOptRedact" class="studio-subbar" style="display:none;">
+              <span class="muted">Drag across CPF, passwords, amounts, or faces to permanently hide them:</span>
+              <select id="studioRedactFill" class="inp" style="width:auto; min-width:125px; padding:6px 8px; font-size:12px;">
+                <option value="#000000">Solid Black Bar</option>
+                <option value="#FFFFFF">Clean Whiteout Box</option>
+              </select>
+            </div>
+
+            <div id="studioOptPages" class="studio-subbar" style="display:none;">
+              <button class="btn sec sm" type="button" onclick="studioRotateCurrentPage()">↻ Rotate 90°</button>
+              <button class="btn danger sm" type="button" onclick="studioDeleteCurrentPage()">🗑️ Delete Current Page</button>
+              <button class="btn sec sm" type="button" onclick="document.getElementById('studioMergeInput').click()">➕ Add / Merge PDF or Photo</button>
+            </div>
+
+            <div id="studioOptAi" class="studio-subbar" style="display:none;">
+              <input id="studioAiInput" class="inp" type="text" placeholder="Describe edit (e.g. 'Translate PDF to English & fix typos' or 'Change image background to dark office')…" style="flex:1; min-width:200px; padding:7px 10px; font-size:12.5px;" />
+              <button class="btn sm" type="button" id="btnStudioAiRun" onclick="runStudioAiTransform()">✨ Apply AI Edit</button>
+            </div>
+
+            <div id="studioStageOuter" class="studio-stage-wrap">
+              <div class="studio-canvas-box">
+                <canvas id="studioBaseCanvas" width="600" height="800"></canvas>
+                <canvas id="studioOverlayCanvas" width="600" height="800"></canvas>
+              </div>
+            </div>
+
+            <div class="row" style="justify-content:space-between; margin-top:10px; gap:8px;">
+              <div class="row" style="gap:6px;">
+                <button class="btn sec sm" type="button" id="btnStudioPrev" onclick="studioChangePage(-1)">◀</button>
+                <span class="pill low" id="studioPageIndicator">Page 1 / 1</span>
+                <button class="btn sec sm" type="button" id="btnStudioNext" onclick="studioChangePage(1)">▶</button>
+                <button class="btn sec sm" type="button" onclick="studioUndo()">↩️ Undo</button>
+                <button class="btn sec sm" type="button" onclick="studioClearPageEdits()">🧹 Clear</button>
+              </div>
+              <div class="row" style="gap:6px;">
+                <button class="btn sm" type="button" id="btnStudioDlPdf" onclick="studioExportPdf(false)">⬇️ Download PDF</button>
+                <button class="btn sec sm" type="button" onclick="studioExportPng(false)">🖼️ PNG</button>
+                <button class="btn sec sm" type="button" onclick="studioShareCurrent()">📤 Share / Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="card tilt-3d">
           <div class="plat plat-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> SHORTENED LINK &amp; REDIRECT UNROLLER</div>
           <div class="title">Check Where a Link Really Goes Before Tapping</div>
@@ -3721,9 +4011,202 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     let portalChatHistory = [];
     let portalPendingImg = null;
     let portalPendingTextFile = null;
+    let portalLastPdf = null;
+    let portalLastImg = null;
     const portalWelcomeHTML = document.getElementById('portalChatBox')?.innerHTML || '';
     const P_NL = String.fromCharCode(10);
+    const P_CR = String.fromCharCode(13);
     const P_BT = String.fromCharCode(96);
+
+    async function getPdfLibMod() {
+      if (!window._jnPdfLib) {
+        window._jnPdfLib = await import('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm');
+      }
+      return window._jnPdfLib;
+    }
+
+    async function getPdfJsMod() {
+      if (!window._jnPdfJs) {
+        const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
+        try {
+          pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+        } catch {}
+        window._jnPdfJs = pdfjs;
+      }
+      return window._jnPdfJs;
+    }
+
+    function sanitizeForPdfLib(raw) {
+      const s = String(raw ?? '');
+      let out = '';
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c === 13) continue;
+        if (c === 10) { out += P_NL; continue; }
+        if (c === 9 || c === 160) { out += ' '; continue; }
+        if (c === 8220 || c === 8221) { out += '"'; continue; }
+        if (c === 8216 || c === 8217) { out += "'"; continue; }
+        if (c === 8211 || c === 8212) { out += '-'; continue; }
+        if (c === 8226) { out += '*'; continue; }
+        if (c === 8230) { out += '...'; continue; }
+        if (c === 8594) { out += '->'; continue; }
+        if ((c >= 32 && c <= 126) || (c >= 161 && c <= 255)) {
+          out += s.charAt(i);
+        }
+      }
+      return out;
+    }
+
+    function hexToRgb01(hex) {
+      const h = String(hex || '#0F172A').replace('#', '');
+      if (h.length !== 6) return { r: 0.06, g: 0.09, b: 0.16 };
+      return {
+        r: parseInt(h.slice(0, 2), 16) / 255,
+        g: parseInt(h.slice(2, 4), 16) / 255,
+        b: parseInt(h.slice(4, 6), 16) / 255,
+      };
+    }
+
+    function dataUrlToUint8(dataUrl) {
+      const comma = String(dataUrl || '').indexOf(',');
+      if (comma < 0) return new Uint8Array(0);
+      const bin = atob(dataUrl.slice(comma + 1));
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+
+    async function downloadOrShareBytes(bytes, filename, mimeType, preferShare) {
+      if (preferShare && navigator.canShare && navigator.share) {
+        try {
+          const f = new File([bytes], filename, { type: mimeType });
+          if (navigator.canShare({ files: [f] })) {
+            await navigator.share({ files: [f], title: filename });
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      const blob = new Blob([bytes], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 20000);
+      showToast('Downloaded ' + filename);
+    }
+
+    async function buildCleanPdfFromMarkdown(markdownText, docTitle) {
+      const { PDFDocument, StandardFonts, rgb } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.create();
+      const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pageW = 595.28;
+      const pageH = 841.89;
+      const marginX = 50;
+      const contentW = pageW - marginX * 2;
+      let page = pdfDoc.addPage([pageW, pageH]);
+      let y = pageH - 54;
+
+      const drawHeaderBar = (pg) => {
+        pg.drawRectangle({ x: marginX, y: pageH - 36, width: contentW, height: 2, color: rgb(0.06, 0.72, 0.5) });
+        const hdr = sanitizeForPdfLib(docTitle || 'JN AI — Edited Document').slice(0, 75);
+        pg.drawText(hdr, { x: marginX, y: pageH - 30, size: 8.5, font: fontBold, color: rgb(0.35, 0.45, 0.42) });
+      };
+      drawHeaderBar(page);
+
+      const ensureSpace = (needed) => {
+        if (y - needed < 54) {
+          page = pdfDoc.addPage([pageW, pageH]);
+          drawHeaderBar(page);
+          y = pageH - 56;
+        }
+      };
+
+      const rawLines = sanitizeForPdfLib(markdownText).split(P_NL);
+      for (let li = 0; li < rawLines.length; li++) {
+        let line = rawLines[li].trim();
+        if (!line) {
+          y -= 7;
+          continue;
+        }
+        if (line.startsWith(P_BT + P_BT + P_BT)) continue;
+        let font = fontReg;
+        let size = 10.8;
+        let lineGap = 15;
+        let indent = 0;
+        let color = rgb(0.1, 0.14, 0.16);
+
+        if (line.startsWith('### ')) {
+          line = line.slice(4).trim();
+          font = fontBold; size = 12.5; lineGap = 17; y -= 4;
+          color = rgb(0.05, 0.25, 0.18);
+        } else if (line.startsWith('## ')) {
+          line = line.slice(3).trim();
+          font = fontBold; size = 14; lineGap = 19; y -= 6;
+          color = rgb(0.04, 0.32, 0.22);
+        } else if (line.startsWith('# ')) {
+          line = line.slice(2).trim();
+          font = fontBold; size = 17; lineGap = 23; y -= 6;
+          color = rgb(0.03, 0.24, 0.16);
+        } else if (line.startsWith('- ') || line.startsWith('* ')) {
+          line = '*  ' + line.slice(2).trim();
+          indent = 10;
+        }
+        line = line.split('**').join('');
+        if (!line) continue;
+
+        const words = line.split(' ').filter(Boolean);
+        let cur = '';
+        const maxW = contentW - indent;
+        for (let wi = 0; wi < words.length; wi++) {
+          const w = words[wi];
+          const test = cur ? (cur + ' ' + w) : w;
+          if (font.widthOfTextAtSize(test, size) <= maxW) {
+            cur = test;
+          } else {
+            if (cur) {
+              ensureSpace(lineGap);
+              page.drawText(cur, { x: marginX + indent, y, size, font, color });
+              y -= lineGap;
+            }
+            cur = w;
+          }
+        }
+        if (cur) {
+          ensureSpace(lineGap);
+          page.drawText(cur, { x: marginX + indent, y, size, font, color });
+          y -= lineGap;
+        }
+      }
+
+      const pages = pdfDoc.getPages();
+      for (let pi = 0; pi < pages.length; pi++) {
+        pages[pi].drawText('Page ' + (pi + 1) + ' of ' + pages.length, {
+          x: pageW - marginX - 58,
+          y: 26,
+          size: 8.5,
+          font: fontReg,
+          color: rgb(0.48, 0.54, 0.56),
+        });
+      }
+      return await pdfDoc.save();
+    }
+
+    async function imageDataUrlToPdfBytes(dataUrl) {
+      const { PDFDocument } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.create();
+      const bytes = dataUrlToUint8(dataUrl);
+      const isPng = String(dataUrl).startsWith('data:image/png');
+      const emb = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
+      const pg = pdfDoc.addPage([emb.width, emb.height]);
+      pg.drawImage(emb, { x: 0, y: 0, width: emb.width, height: emb.height });
+      return await pdfDoc.save();
+    }
 
     function renderPortalMd(raw) {
       let safe = esc(raw);
@@ -3765,13 +4248,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       if (inp) inp.value = '';
     }
 
-    async function extractPdfInBrowser(file) {
-      const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
-      try {
-        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
-      } catch {}
-      const buf = await file.arrayBuffer();
-      const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    async function extractPdfBytesInBrowser(uint8Copy) {
+      const pdfjs = await getPdfJsMod();
+      const doc = await pdfjs.getDocument({ data: uint8Copy }).promise;
       const totalPages = doc.numPages || 1;
       const maxPages = Math.min(totalPages, 15);
       let combined = '';
@@ -3797,6 +4276,11 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         return { kind: 'image', dataUrl: canvas.toDataURL('image/jpeg', 0.84), pages: totalPages };
       }
       return { kind: 'text', text: '[Empty or unreadable PDF]', pages: totalPages };
+    }
+
+    async function extractPdfInBrowser(file) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      return extractPdfBytesInBrowser(buf);
     }
 
     async function extractDocxTextInBrowser(file) {
@@ -3850,26 +4334,38 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       try {
         if (isImg) {
           const dataUrl = await compressImageToDataUrl(file);
-          portalPendingImg = { name: fname, dataUrl };
+          portalPendingImg = { name: fname, dataUrl, isScannedPdf: false };
+          portalLastImg = { name: fname, dataUrl };
           portalPendingTextFile = null;
           if (prev) {
-            prev.innerHTML = '<span class="pill online">🖼️ ' + esc(fname) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+            prev.innerHTML =
+              '<span class="pill online">🖼️ ' + esc(fname) +
+              ' <button type="button" class="chip-mini" style="margin-left:6px;" onclick="openChatImgInStudio()">✏️ Visual Studio</button>' +
+              ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
           }
           return;
         }
         if (isPdf) {
-          const pdfRes = await extractPdfInBrowser(file);
+          const rawBytes = new Uint8Array(await file.arrayBuffer());
+          const pdfRes = await extractPdfBytesInBrowser(rawBytes.slice());
+          portalLastPdf = { name: fname, bytes: rawBytes, text: pdfRes.text || '', pages: pdfRes.pages || 1 };
           if (pdfRes.kind === 'image') {
-            portalPendingImg = { name: fname + ' (Page 1)', dataUrl: pdfRes.dataUrl };
+            portalPendingImg = { name: fname + ' (Page 1)', rawName: fname, dataUrl: pdfRes.dataUrl, isScannedPdf: true, pdfBytes: rawBytes };
             portalPendingTextFile = null;
             if (prev) {
-              prev.innerHTML = '<span class="pill online">📕 ' + esc(fname) + ' (Scanned PDF → Vision AI) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+              prev.innerHTML =
+                '<span class="pill online">📕 ' + esc(fname) + ' (Scanned PDF → Vision AI)' +
+                ' <button type="button" class="chip-mini" style="margin-left:6px;" onclick="openChatPdfInStudio()">✏️ Edit / Sign PDF</button>' +
+                ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
             }
           } else {
-            portalPendingTextFile = { name: fname + ' (' + pdfRes.pages + 'p PDF)', text: pdfRes.text };
+            portalPendingTextFile = { name: fname + ' (' + pdfRes.pages + 'p PDF)', rawName: fname, text: pdfRes.text, isPdf: true, pdfBytes: rawBytes, pages: pdfRes.pages };
             portalPendingImg = null;
             if (prev) {
-              prev.innerHTML = '<span class="pill online">📕 ' + esc(fname) + ' (' + pdfRes.pages + 'p · ' + pdfRes.text.length + ' chars) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+              prev.innerHTML =
+                '<span class="pill online">📕 ' + esc(fname) + ' (' + pdfRes.pages + 'p)' +
+                ' <button type="button" class="chip-mini" style="margin-left:6px;" onclick="openChatPdfInStudio()">✏️ Edit / Sign PDF</button>' +
+                ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
             }
           }
           return;
@@ -3998,6 +4494,111 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       if (box) box.innerHTML = portalWelcomeHTML;
     }
 
+    function detectChatImageAction(q, attachedImg) {
+      const lq = String(q || '').toLowerCase();
+      if (!lq) return null;
+      const analysisWords = ['golpe', 'scam', 'phishing', 'fraude', 'seguro', 'safe', 'legit', 'erro', 'error', 'o que ', 'what is', 'explain', 'explique', 'analise', 'analyze', 'transcreva', 'leia', 'extraia'];
+      if (analysisWords.some((w) => lq.includes(w))) return null;
+
+      const genPhrases = ['crie uma imagem', 'criar uma imagem', 'gere uma imagem', 'gerar uma imagem', 'faca uma imagem', 'faça uma imagem', 'desenhe ', 'criar imagem', 'gerar imagem', 'generate an image', 'create an image', 'draw an image', 'make an image', 'generate image', 'create image'];
+      if (!attachedImg && genPhrases.some((p) => lq.includes(p))) {
+        return { mode: 'generate', img: null };
+      }
+
+      const targetImg = (attachedImg && !attachedImg.isScannedPdf) ? attachedImg : null;
+      if (targetImg) {
+        const editWords = ['edite', 'editar', 'edita', 'altere', 'alterar', 'mude', 'mudar', 'troque', 'trocar', 'adicione', 'adicionar', 'coloque', 'colocar', 'remova', 'remover', 'tire', 'tirar', 'fundo', 'background', 'transform', 'melhore', 'clean', 'edit', 'modify', 'change', 'replace', 'remove ', 'add ', 'make it', 'turn this', 'turn it'];
+        if (editWords.some((w) => lq.includes(w))) {
+          return { mode: 'edit', img: targetImg };
+        }
+      }
+      return null;
+    }
+
+    function detectLosslessPdfPageOp(q, pdfObj) {
+      if (!pdfObj || !pdfObj.bytes) return null;
+      const lq = String(q || '').toLowerCase();
+      const pageNumMatch = lq.match(/(?:pagina|página|page)[ ]+([0-9]{1,3})/);
+      if ((lq.includes('remov') || lq.includes('exclu') || lq.includes('delet') || lq.includes('apag')) && pageNumMatch) {
+        return { op: 'delete_page', pageNum: parseInt(pageNumMatch[1], 10) };
+      }
+      if ((lq.includes('gir') || lq.includes('rotat') || lq.includes('rotacion')) && (lq.includes('pdf') || lq.includes('pagina') || lq.includes('página') || lq.includes('page') || lq.includes('90') || lq.includes('180'))) {
+        const deg = lq.includes('180') ? 180 : 90;
+        return { op: 'rotate', pageNum: pageNumMatch ? parseInt(pageNumMatch[1], 10) : 0, deg };
+      }
+      return null;
+    }
+
+    function detectPdfContentIntent(q, txtCopy, imgCopy) {
+      if ((txtCopy && txtCopy.isPdf) || (imgCopy && imgCopy.isScannedPdf)) {
+        const lq = String(q || '').toLowerCase();
+        const editSignals = ['edit', 'edite', 'editar', 'edita', 'alter', 'mude', 'mudar', 'troque', 'trocar', 'substitu', 'reescrev', 'rewrit', 'traduz', 'translat', 'corrij', 'corrig', 'fix', 'preench', 'fill', 'atualiz', 'updat', 'remov', 'adicion', 'format', 'novo pdf', 'new pdf', 'gere', 'gerar', 'export', 'baixar', 'download'];
+        if (editSignals.some((w) => lq.includes(w))) return true;
+      }
+      const lq = String(q || '').toLowerCase();
+      if (lq.includes('pdf') && ['crie', 'criar', 'gere', 'gerar', 'edite', 'editar', 'faca', 'faça', 'export', 'create', 'generate', 'edit', 'make a pdf', 'novo pdf'].some((w) => lq.includes(w))) {
+        return true;
+      }
+      return false;
+    }
+
+    function attachReplyPdfControls(bubbleEl, replyText, baseFileName, autoShowCard) {
+      const cleanBase = String(baseFileName || 'jn-ai-edited').replace(/[.](pdf|docx|txt)$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-') || 'jn-ai-document';
+      const outName = cleanBase.endsWith('-edited') ? (cleanBase + '.pdf') : (cleanBase + '-edited.pdf');
+      const metaBar = bubbleEl.querySelector('.ai-meta');
+      if (metaBar) {
+        const btnWrap = document.createElement('span');
+        btnWrap.style.display = 'inline-flex';
+        btnWrap.style.gap = '5px';
+        const pdfChip = document.createElement('button');
+        pdfChip.className = 'chip-mini';
+        pdfChip.type = 'button';
+        pdfChip.textContent = '📕 PDF';
+        pdfChip.title = 'Download this response as a formatted PDF';
+        pdfChip.addEventListener('click', async () => {
+          try {
+            const bytes = await buildCleanPdfFromMarkdown(replyText, cleanBase);
+            await downloadOrShareBytes(bytes, outName, 'application/pdf', false);
+          } catch (err) {
+            showToast('PDF export error: ' + err.message);
+          }
+        });
+        const oldCopy = metaBar.querySelector('button');
+        if (oldCopy) {
+          metaBar.insertBefore(btnWrap, oldCopy);
+          btnWrap.appendChild(pdfChip);
+          btnWrap.appendChild(oldCopy);
+        } else {
+          metaBar.appendChild(pdfChip);
+        }
+      }
+
+      if (autoShowCard) {
+        const card = document.createElement('div');
+        card.className = 'ai-dl-card';
+        card.innerHTML =
+          '<div style="font-size:12.5px;"><strong style="color:#34D399;">📕 Edited PDF Ready:</strong> <span class="muted">' + esc(outName) + '</span></div>' +
+          '<div class="row" style="gap:6px;">' +
+            '<button type="button" class="btn sm" data-act="dl">⬇️ Download PDF</button>' +
+            '<button type="button" class="btn sec sm" data-act="sh">📤 Share / Save</button>' +
+            '<button type="button" class="btn sec sm" data-act="st">✏️ Open in Studio</button>' +
+          '</div>';
+        bubbleEl.appendChild(card);
+        card.querySelector('[data-act="dl"]')?.addEventListener('click', async () => {
+          const bytes = await buildCleanPdfFromMarkdown(replyText, cleanBase);
+          await downloadOrShareBytes(bytes, outName, 'application/pdf', false);
+        });
+        card.querySelector('[data-act="sh"]')?.addEventListener('click', async () => {
+          const bytes = await buildCleanPdfFromMarkdown(replyText, cleanBase);
+          await downloadOrShareBytes(bytes, outName, 'application/pdf', true);
+        });
+        card.querySelector('[data-act="st"]')?.addEventListener('click', async () => {
+          const bytes = portalLastPdf ? portalLastPdf.bytes : await buildCleanPdfFromMarkdown(replyText, cleanBase);
+          await loadPdfBytesIntoStudio(bytes, outName);
+        });
+      }
+    }
+
     async function sendPortalChat(questionText) {
       const q = String(questionText || '').trim();
       if (!q && !portalPendingImg && !portalPendingTextFile) return;
@@ -4010,28 +4611,119 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       const txtCopy = portalPendingTextFile;
       clearPortalAttachment();
 
-      const userPrompt = (txtCopy ? '[Attached ' + txtCopy.name + ']' + P_NL + txtCopy.text + P_NL + P_NL : '') + (q || 'Describe this image and help me troubleshoot.');
+      const activePdf = (txtCopy && txtCopy.pdfBytes)
+        ? { name: txtCopy.rawName || 'document.pdf', bytes: txtCopy.pdfBytes }
+        : ((imgCopy && imgCopy.pdfBytes) ? { name: imgCopy.rawName || 'document.pdf', bytes: imgCopy.pdfBytes } : portalLastPdf);
+
+      const wantsPdfCard = detectPdfContentIntent(q, txtCopy, imgCopy);
+      const pdfHint = wantsPdfCard
+        ? (P_NL + P_NL + '[DOCUMENT EDITOR MODE: Produce the complete revised document text cleanly formatted with # Headings and paragraphs so JN AI immediately builds the downloadable .pdf file below your reply. Do NOT give instructions on external PDF software.]')
+        : '';
+
+      const userPrompt = (txtCopy ? '[Attached ' + txtCopy.name + ']' + P_NL + txtCopy.text + P_NL + P_NL : '') + (q || 'Describe this attachment and help me.') + pdfHint;
       const uEl = document.createElement('div');
       uEl.className = 'ai-bubble user';
-      uEl.textContent = (imgCopy ? '[Screenshot: ' + imgCopy.name + '] ' : '') + (txtCopy ? '[File: ' + txtCopy.name + '] ' : '') + (q || 'Analyze attachment');
+      uEl.textContent = (imgCopy ? '[Attachment: ' + imgCopy.name + '] ' : '') + (txtCopy ? '[File: ' + txtCopy.name + '] ' : '') + (q || 'Analyze attachment');
       box.appendChild(uEl);
 
       const aEl = document.createElement('div');
       aEl.className = 'ai-bubble bot';
       const selectedProv = document.getElementById('portalAiProvider')?.value || 'cf_llama33';
       const useOfflineLocal = selectedProv === 'local_webgpu' || (!navigator.onLine);
-      aEl.innerHTML = '<div class="ai-meta"><span>' + (useOfflineLocal ? '✈️ ON-DEVICE OFFLINE AI' : 'JN AI · META LLAMA') + '</span></div>Thinking…';
+      aEl.innerHTML = '<div class="ai-meta"><span>' + (useOfflineLocal ? '✈️ ON-DEVICE OFFLINE AI' : 'JN AI · WORKING') + '</span></div>Thinking…';
       box.appendChild(aEl);
       box.scrollTop = box.scrollHeight;
       if (btn) btn.disabled = true;
 
       try {
+        // 1. Direct lossless PDF page operations (delete page / rotate page) right inside Chat!
+        const pageOp = detectLosslessPdfPageOp(q, activePdf);
+        if (pageOp) {
+          const { PDFDocument, degrees } = await getPdfLibMod();
+          const pdfDoc = await PDFDocument.load(activePdf.bytes);
+          const total = pdfDoc.getPageCount();
+          let summaryMsg = '';
+          if (pageOp.op === 'delete_page') {
+            if (total <= 1) throw new Error('This PDF only has 1 page, so a page cannot be deleted.');
+            if (pageOp.pageNum < 1 || pageOp.pageNum > total) throw new Error('Page ' + pageOp.pageNum + ' does not exist (PDF has ' + total + ' pages).');
+            pdfDoc.removePage(pageOp.pageNum - 1);
+            summaryMsg = 'Removed Page ' + pageOp.pageNum + ' from **' + activePdf.name + '** (' + (total - 1) + ' pages remaining, original layout 100% preserved).';
+          } else if (pageOp.op === 'rotate') {
+            const pages = pdfDoc.getPages();
+            if (pageOp.pageNum >= 1 && pageOp.pageNum <= total) {
+              const pg = pages[pageOp.pageNum - 1];
+              pg.setRotation(degrees(((pg.getRotation().angle || 0) + pageOp.deg) % 360));
+              summaryMsg = 'Rotated Page ' + pageOp.pageNum + ' by ' + pageOp.deg + '° in **' + activePdf.name + '**.';
+            } else {
+              pages.forEach((pg) => pg.setRotation(degrees(((pg.getRotation().angle || 0) + pageOp.deg) % 360)));
+              summaryMsg = 'Rotated all ' + total + ' page(s) by ' + pageOp.deg + '° in **' + activePdf.name + '**.';
+            }
+          }
+          const newBytes = await pdfDoc.save();
+          const outPdfName = activePdf.name.replace(/[.]pdf$/i, '') + '-edited.pdf';
+          portalLastPdf = { name: outPdfName, bytes: newBytes, text: '', pages: pdfDoc.getPageCount() };
+          aEl.innerHTML =
+            '<div class="ai-meta"><span>JN AI · LOCAL PDF-LIB ENGINE</span></div>' +
+            renderPortalMd(summaryMsg) +
+            '<div class="ai-dl-card">' +
+              '<div style="font-size:12.5px;"><strong style="color:#34D399;">📕 ' + esc(outPdfName) + '</strong></div>' +
+              '<div class="row" style="gap:6px;">' +
+                '<button type="button" class="btn sm" data-act="dl">⬇️ Download Edited PDF</button>' +
+                '<button type="button" class="btn sec sm" data-act="sh">📤 Share / Save</button>' +
+                '<button type="button" class="btn sec sm" data-act="st">✏️ Open in Studio</button>' +
+              '</div>' +
+            '</div>';
+          aEl.querySelector('[data-act="dl"]')?.addEventListener('click', () => downloadOrShareBytes(newBytes, outPdfName, 'application/pdf', false));
+          aEl.querySelector('[data-act="sh"]')?.addEventListener('click', () => downloadOrShareBytes(newBytes, outPdfName, 'application/pdf', true));
+          aEl.querySelector('[data-act="st"]')?.addEventListener('click', () => loadPdfBytesIntoStudio(newBytes, outPdfName));
+          return;
+        }
+
+        // 2. Direct AI Image Editing (FLUX.2 Klein) & Text-to-Image Generation right inside Chat!
+        const imgAction = !useOfflineLocal ? detectChatImageAction(q, imgCopy) : null;
+        if (imgAction) {
+          aEl.innerHTML = '<div class="ai-meta"><span>JN AI · FLUX IMAGE STUDIO</span></div>🎨 ' + (imgAction.mode === 'edit' ? 'Editing your image with FLUX.2 AI…' : 'Generating image with FLUX AI…');
+          const imgRes = await fetch('/api/ai/image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: q,
+              image_data_url: imgAction.img ? imgAction.img.dataUrl : '',
+            }),
+          });
+          const imgData = await imgRes.json();
+          if (!imgRes.ok || !imgData.ok) throw new Error(imgData.error || 'Image generation/edit failed');
+          const outUrl = imgData.image_data_url;
+          portalLastImg = { name: 'jn-ai-image.jpg', dataUrl: outUrl };
+          aEl.innerHTML =
+            '<div class="ai-meta"><span>🎨 ' + esc(imgData.model || 'FLUX AI') + '</span></div>' +
+            '<div style="margin:6px 0;"><img src="' + esc(outUrl) + '" alt="AI Edited Image" style="max-width:100%; max-height:380px; border-radius:12px; border:1px solid rgba(16,185,129,0.35); display:block;" /></div>' +
+            '<div class="ai-dl-card">' +
+              '<div style="font-size:12px; color:#A7F3D0;">Ready to download, convert to PDF, or annotate</div>' +
+              '<div class="row" style="gap:6px;">' +
+                '<button type="button" class="btn sm" data-act="img">⬇️ Download Image</button>' +
+                '<button type="button" class="btn sec sm" data-act="sh">📤 Share</button>' +
+                '<button type="button" class="btn sec sm" data-act="pdf">📕 As PDF</button>' +
+                '<button type="button" class="btn sec sm" data-act="st">✏️ Studio</button>' +
+              '</div>' +
+            '</div>';
+          aEl.querySelector('[data-act="img"]')?.addEventListener('click', () => downloadOrShareBytes(dataUrlToUint8(outUrl), 'jn-ai-edited.jpg', 'image/jpeg', false));
+          aEl.querySelector('[data-act="sh"]')?.addEventListener('click', () => downloadOrShareBytes(dataUrlToUint8(outUrl), 'jn-ai-edited.jpg', 'image/jpeg', true));
+          aEl.querySelector('[data-act="pdf"]')?.addEventListener('click', async () => {
+            const pdfB = await imageDataUrlToPdfBytes(outUrl);
+            await downloadOrShareBytes(pdfB, 'jn-ai-image.pdf', 'application/pdf', false);
+          });
+          aEl.querySelector('[data-act="st"]')?.addEventListener('click', () => loadImageDataUrlIntoStudio(outUrl, 'jn-ai-edited.jpg'));
+          return;
+        }
+
         if (useOfflineLocal) {
           const localReply = await runOnDeviceOfflineAi(userPrompt);
           const offLbl = OFFLINE_MODEL_LABELS[offlineAiLoadedModel] || 'Offline AI';
           aEl.innerHTML = '<div class="ai-meta"><span>✈️ ' + esc(offLbl.toUpperCase()) + ' (OFFLINE WEBGPU)</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(localReply);
           const cpBtn = aEl.querySelector('button');
           if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(localReply).then(() => showToast('Reply copied!')); });
+          attachReplyPdfControls(aEl, localReply, (activePdf && activePdf.name) || 'offline-edited', wantsPdfCard);
           portalChatHistory.push({ role: 'user', content: userPrompt });
           portalChatHistory.push({ role: 'assistant', content: localReply });
           return;
@@ -4040,7 +4732,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
           ...portalChatHistory.slice(-10),
           { role: 'user', content: userPrompt },
         ];
-        const webOn = Boolean(document.getElementById('portalWebSearch')?.checked);
+        const webOn = Boolean(document.getElementById('portalWebSearch')?.checked) && !wantsPdfCard;
         const aiProvider = document.getElementById('portalAiProvider')?.value || 'cf_llama33';
         const serperKey = (document.getElementById('portalSerperKey')?.value || '').trim();
         const tavilyKey = (document.getElementById('portalTavilyKey')?.value || '').trim();
@@ -4076,6 +4768,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         aEl.innerHTML = '<div class="ai-meta"><span>' + esc((data.model || 'JN AI · Meta Llama') + webTag) + '</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(reply);
         const cpBtn = aEl.querySelector('button');
         if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(reply).then(() => showToast('Reply copied!')); });
+        attachReplyPdfControls(aEl, reply, (txtCopy && txtCopy.rawName) || (activePdf && activePdf.name) || 'jn-ai-document', wantsPdfCard);
         portalChatHistory.push({ role: 'user', content: userPrompt });
         portalChatHistory.push({ role: 'assistant', content: reply });
       } catch (e) {
@@ -4931,6 +5624,640 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
     }
 
+    // ---- Visual PDF & Image Studio (Local PDF-Lib + PDF.js + Touch Canvas + AI Edit) ----
+    const studioState = {
+      kind: 'none', // 'pdf' | 'image'
+      fileName: 'edited-document.pdf',
+      pdfBytes: null,
+      pdfJsDoc: null,
+      imageUrl: '',
+      pageIndex: 0,
+      pageCount: 1,
+      mode: 'text',
+      annotations: {}, // pageIndex -> Array of { kind:'text'|'stroke'|'redact', ... }
+      undoStack: [], // snapshots for AI/page ops
+      drawing: null,
+    };
+
+    function getPageAnns(idx) {
+      if (!studioState.annotations[idx]) studioState.annotations[idx] = [];
+      return studioState.annotations[idx];
+    }
+
+    function pushStudioSnapshot() {
+      studioState.undoStack.push({
+        kind: studioState.kind,
+        fileName: studioState.fileName,
+        pdfBytes: studioState.pdfBytes ? studioState.pdfBytes.slice() : null,
+        imageUrl: studioState.imageUrl,
+        pageIndex: studioState.pageIndex,
+        pageCount: studioState.pageCount,
+        annotations: JSON.parse(JSON.stringify(studioState.annotations)),
+      });
+      if (studioState.undoStack.length > 8) studioState.undoStack.shift();
+    }
+
+    function setStudioMode(mode) {
+      studioState.mode = mode;
+      document.querySelectorAll('.studio-tool-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.smode === mode);
+      });
+      const map = { text: 'studioOptText', draw: 'studioOptDraw', redact: 'studioOptRedact', pages: 'studioOptPages', ai: 'studioOptAi' };
+      Object.keys(map).forEach((k) => {
+        const el = document.getElementById(map[k]);
+        if (el) el.style.display = k === mode ? 'flex' : 'none';
+      });
+      const ov = document.getElementById('studioOverlayCanvas');
+      if (ov) {
+        ov.style.touchAction = (mode === 'draw' || mode === 'redact') ? 'none' : 'manipulation';
+      }
+    }
+
+    async function loadPdfBytesIntoStudio(uint8Bytes, fname) {
+      switchPortalTab('mobile');
+      const ws = document.getElementById('studioWorkspace');
+      if (ws) ws.style.display = 'block';
+      document.getElementById('pdfImageStudioCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const pdfjs = await getPdfJsMod();
+      const copyForPdfJs = uint8Bytes.slice();
+      const doc = await pdfjs.getDocument({ data: copyForPdfJs }).promise;
+      studioState.kind = 'pdf';
+      studioState.fileName = (fname || 'document.pdf').replace(/[.](png|jpg|jpeg|webp)$/i, '') + (String(fname || '').toLowerCase().endsWith('.pdf') ? '' : '.pdf');
+      studioState.pdfBytes = uint8Bytes.slice();
+      studioState.pdfJsDoc = doc;
+      studioState.imageUrl = '';
+      studioState.pageIndex = 0;
+      studioState.pageCount = doc.numPages || 1;
+      studioState.annotations = {};
+      await renderStudioCurrentPage();
+      showToast('Loaded ' + studioState.fileName + ' (' + studioState.pageCount + 'p)');
+    }
+
+    async function loadImageDataUrlIntoStudio(dataUrl, fname) {
+      switchPortalTab('mobile');
+      const ws = document.getElementById('studioWorkspace');
+      if (ws) ws.style.display = 'block';
+      document.getElementById('pdfImageStudioCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      studioState.kind = 'image';
+      studioState.fileName = fname || 'image.jpg';
+      studioState.pdfBytes = null;
+      studioState.pdfJsDoc = null;
+      studioState.imageUrl = dataUrl;
+      studioState.pageIndex = 0;
+      studioState.pageCount = 1;
+      studioState.annotations = {};
+      await renderStudioCurrentPage();
+      showToast('Loaded image into Studio');
+    }
+
+    function openStudioBlankAi() {
+      const ws = document.getElementById('studioWorkspace');
+      if (ws) ws.style.display = 'block';
+      const stage = document.getElementById('studioStageOuter');
+      if (stage && studioState.kind === 'none') stage.style.display = 'none';
+      setStudioMode('ai');
+      const inp = document.getElementById('studioAiInput');
+      if (inp) {
+        inp.placeholder = 'Describe the image you want FLUX AI to create…';
+        inp.focus();
+      }
+    }
+
+    function openChatImgInStudio() { openChatAttachmentInStudio('img'); }
+    function openChatPdfInStudio() { openChatAttachmentInStudio('pdf'); }
+    async function openChatAttachmentInStudio(kind) {
+      if (kind === 'pdf' && portalLastPdf && portalLastPdf.bytes) {
+        clearPortalAttachment();
+        await loadPdfBytesIntoStudio(portalLastPdf.bytes, portalLastPdf.name);
+        return;
+      }
+      if (kind === 'img' && portalLastImg && portalLastImg.dataUrl) {
+        clearPortalAttachment();
+        await loadImageDataUrlIntoStudio(portalLastImg.dataUrl, portalLastImg.name);
+      }
+    }
+
+    async function renderStudioCurrentPage() {
+      const stage = document.getElementById('studioStageOuter');
+      if (stage) stage.style.display = 'flex';
+      const base = document.getElementById('studioBaseCanvas');
+      const ov = document.getElementById('studioOverlayCanvas');
+      const ind = document.getElementById('studioPageIndicator');
+      if (!base || !ov) return;
+      const bCtx = base.getContext('2d');
+      if (!bCtx) return;
+
+      if (ind) ind.textContent = 'Page ' + (studioState.pageIndex + 1) + ' / ' + studioState.pageCount;
+      const prevB = document.getElementById('btnStudioPrev');
+      const nextB = document.getElementById('btnStudioNext');
+      if (prevB) prevB.disabled = studioState.pageIndex <= 0;
+      if (nextB) nextB.disabled = studioState.pageIndex >= studioState.pageCount - 1;
+
+      if (studioState.kind === 'pdf' && studioState.pdfJsDoc) {
+        const pg = await studioState.pdfJsDoc.getPage(studioState.pageIndex + 1);
+        const vp1 = pg.getViewport({ scale: 1 });
+        const targetW = Math.min(1100, Math.max(640, vp1.width * 1.5));
+        const scale = targetW / vp1.width;
+        const vp = pg.getViewport({ scale });
+        base.width = Math.round(vp.width);
+        base.height = Math.round(vp.height);
+        ov.width = base.width;
+        ov.height = base.height;
+        bCtx.fillStyle = '#FFFFFF';
+        bCtx.fillRect(0, 0, base.width, base.height);
+        await pg.render({ canvasContext: bCtx, viewport: vp }).promise;
+      } else if (studioState.kind === 'image' && studioState.imageUrl) {
+        await new Promise((resolve) => {
+          const im = new Image();
+          im.onload = () => {
+            base.width = im.naturalWidth || im.width || 800;
+            base.height = im.naturalHeight || im.height || 600;
+            ov.width = base.width;
+            ov.height = base.height;
+            bCtx.clearRect(0, 0, base.width, base.height);
+            bCtx.drawImage(im, 0, 0, base.width, base.height);
+            resolve();
+          };
+          im.onerror = () => resolve();
+          im.src = studioState.imageUrl;
+        });
+      }
+      redrawStudioOverlay();
+    }
+
+    function drawAnnotationsOnCtx(ctx, w, h, list, activeItem) {
+      const all = activeItem ? list.concat([activeItem]) : list;
+      for (let i = 0; i < all.length; i++) {
+        const a = all[i];
+        if (!a) continue;
+        if (a.kind === 'redact') {
+          ctx.fillStyle = a.fill || '#000000';
+          ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
+        } else if (a.kind === 'stroke' && a.pts && a.pts.length > 0) {
+          ctx.save();
+          ctx.strokeStyle = a.color || '#1E3A8A';
+          ctx.lineWidth = (a.widthNorm || 0.004) * w;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(a.pts[0].x * w, a.pts[0].y * h);
+          for (let p = 1; p < a.pts.length; p++) {
+            ctx.lineTo(a.pts[p].x * w, a.pts[p].y * h);
+          }
+          if (a.pts.length === 1) {
+            ctx.lineTo(a.pts[0].x * w + 0.5, a.pts[0].y * h + 0.5);
+          }
+          ctx.stroke();
+          ctx.restore();
+        } else if (a.kind === 'text' && a.text) {
+          ctx.save();
+          const pxSize = Math.max(10, Math.round((a.sizePt || 16) * (w / 595.28)));
+          ctx.font = '600 ' + pxSize + 'px Inter, Helvetica, Arial, sans-serif';
+          ctx.textBaseline = 'top';
+          const tw = ctx.measureText(a.text).width;
+          const tx = a.x * w;
+          const ty = a.y * h;
+          if (a.whiteout) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(tx - 4, ty - 3, tw + 10, pxSize + 7);
+          }
+          ctx.fillStyle = a.color || '#0F172A';
+          ctx.fillText(a.text, tx, ty);
+          ctx.restore();
+        }
+      }
+    }
+
+    function redrawStudioOverlay() {
+      const ov = document.getElementById('studioOverlayCanvas');
+      if (!ov) return;
+      const ctx = ov.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, ov.width, ov.height);
+      const list = getPageAnns(studioState.pageIndex);
+      drawAnnotationsOnCtx(ctx, ov.width, ov.height, list, studioState.drawing);
+    }
+
+    function getCanvasNormCoords(ev, canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+      const cy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+      return { x: cx, y: cy };
+    }
+
+    (function wireStudioEvents() {
+      const ov = document.getElementById('studioOverlayCanvas');
+      if (!ov) return;
+
+      ov.addEventListener('pointerdown', (ev) => {
+        if (studioState.kind === 'none') return;
+        const pt = getCanvasNormCoords(ev, ov);
+        if (studioState.mode === 'text') {
+          const inp = document.getElementById('studioTextInput');
+          let txt = String(inp ? inp.value : '').trim();
+          if (!txt) {
+            const asked = window.prompt('Type the text to place here:');
+            if (!asked || !asked.trim()) return;
+            txt = asked.trim();
+            if (inp) inp.value = txt;
+          }
+          const sizePt = parseFloat(document.getElementById('studioTextSize')?.value || '16') || 16;
+          const color = document.getElementById('studioTextColor')?.value || '#0F172A';
+          const whiteout = Boolean(document.getElementById('studioTextWhiteout')?.checked);
+          getPageAnns(studioState.pageIndex).push({
+            kind: 'text',
+            x: pt.x,
+            y: Math.max(0, pt.y - 0.012),
+            text: txt,
+            sizePt,
+            color,
+            whiteout,
+          });
+          redrawStudioOverlay();
+          showToast('Text placed! Tap Undo anytime to reposition.');
+          return;
+        }
+        if (studioState.mode === 'draw') {
+          ev.preventDefault();
+          try { ov.setPointerCapture(ev.pointerId); } catch {}
+          const color = document.getElementById('studioInkColor')?.value || '#1E3A8A';
+          const rawW = parseFloat(document.getElementById('studioInkWidth')?.value || '3.5') || 3.5;
+          studioState.drawing = {
+            kind: 'stroke',
+            color,
+            widthNorm: rawW / Math.max(400, ov.width),
+            pts: [pt],
+          };
+          redrawStudioOverlay();
+          return;
+        }
+        if (studioState.mode === 'redact') {
+          ev.preventDefault();
+          try { ov.setPointerCapture(ev.pointerId); } catch {}
+          const fill = document.getElementById('studioRedactFill')?.value || '#000000';
+          studioState.drawing = {
+            kind: 'redact',
+            fill,
+            startX: pt.x,
+            startY: pt.y,
+            x: pt.x,
+            y: pt.y,
+            w: 0.005,
+            h: 0.005,
+          };
+          redrawStudioOverlay();
+        }
+      });
+
+      ov.addEventListener('pointermove', (ev) => {
+        if (!studioState.drawing) return;
+        ev.preventDefault();
+        const pt = getCanvasNormCoords(ev, ov);
+        if (studioState.drawing.kind === 'stroke') {
+          studioState.drawing.pts.push(pt);
+          redrawStudioOverlay();
+        } else if (studioState.drawing.kind === 'redact') {
+          const sx = studioState.drawing.startX;
+          const sy = studioState.drawing.startY;
+          studioState.drawing.x = Math.min(sx, pt.x);
+          studioState.drawing.y = Math.min(sy, pt.y);
+          studioState.drawing.w = Math.max(0.01, Math.abs(pt.x - sx));
+          studioState.drawing.h = Math.max(0.01, Math.abs(pt.y - sy));
+          redrawStudioOverlay();
+        }
+      });
+
+      const finishDraw = (ev) => {
+        if (!studioState.drawing) return;
+        try { ov.releasePointerCapture(ev.pointerId); } catch {}
+        getPageAnns(studioState.pageIndex).push(studioState.drawing);
+        studioState.drawing = null;
+        redrawStudioOverlay();
+      };
+      ov.addEventListener('pointerup', finishDraw);
+      ov.addEventListener('pointercancel', finishDraw);
+
+      document.getElementById('studioFileInput')?.addEventListener('change', async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = '';
+        if (!files.length) return;
+        await handleStudioOpenFiles(files, false);
+      });
+
+      document.getElementById('studioMergeInput')?.addEventListener('change', async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        ev.target.value = '';
+        if (!files.length) return;
+        await handleStudioOpenFiles(files, true);
+      });
+    })();
+
+    async function bakeAnnotationsIntoPdfBytes() {
+      if (studioState.kind !== 'pdf' || !studioState.pdfBytes) return null;
+      const { PDFDocument, StandardFonts, rgb } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(studioState.pdfBytes);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const pages = pdfDoc.getPages();
+
+      for (let pi = 0; pi < pages.length; pi++) {
+        const anns = studioState.annotations[pi] || [];
+        if (!anns.length) continue;
+        const pg = pages[pi];
+        const { width: pw, height: ph } = pg.getSize();
+        const strokes = [];
+
+        for (let ai = 0; ai < anns.length; ai++) {
+          const a = anns[ai];
+          if (a.kind === 'redact') {
+            const c = hexToRgb01(a.fill || '#000000');
+            const rw = a.w * pw;
+            const rh = a.h * ph;
+            const rx = a.x * pw;
+            const ry = ph - (a.y * ph) - rh;
+            pg.drawRectangle({ x: rx, y: ry, width: rw, height: rh, color: rgb(c.r, c.g, c.b) });
+          } else if (a.kind === 'text' && a.text) {
+            const safeTxt = sanitizeForPdfLib(a.text);
+            if (!safeTxt) continue;
+            const sz = a.sizePt || 16;
+            const tw = fontBold.widthOfTextAtSize(safeTxt, sz);
+            const tx = a.x * pw;
+            const ty = ph - (a.y * ph) - sz;
+            if (a.whiteout) {
+              pg.drawRectangle({ x: tx - 3, y: ty - 3, width: tw + 8, height: sz + 6, color: rgb(1, 1, 1) });
+            }
+            const c = hexToRgb01(a.color || '#0F172A');
+            pg.drawText(safeTxt, { x: tx, y: ty, size: sz, font: fontBold, color: rgb(c.r, c.g, c.b) });
+          } else if (a.kind === 'stroke') {
+            strokes.push(a);
+          }
+        }
+
+        if (strokes.length > 0) {
+          const sc = document.createElement('canvas');
+          sc.width = Math.round(pw * 2);
+          sc.height = Math.round(ph * 2);
+          const sctx = sc.getContext('2d');
+          if (sctx) {
+            drawAnnotationsOnCtx(sctx, sc.width, sc.height, strokes, null);
+            const pngUrl = sc.toDataURL('image/png');
+            const pngEmb = await pdfDoc.embedPng(dataUrlToUint8(pngUrl));
+            pg.drawImage(pngEmb, { x: 0, y: 0, width: pw, height: ph });
+          }
+        }
+      }
+      return await pdfDoc.save();
+    }
+
+    function getCompositeStudioCanvas() {
+      const base = document.getElementById('studioBaseCanvas');
+      const out = document.createElement('canvas');
+      out.width = base ? base.width : 800;
+      out.height = base ? base.height : 600;
+      const ctx = out.getContext('2d');
+      if (ctx && base) {
+        ctx.drawImage(base, 0, 0);
+        drawAnnotationsOnCtx(ctx, out.width, out.height, getPageAnns(studioState.pageIndex), null);
+      }
+      return out;
+    }
+
+    async function handleStudioOpenFiles(files, isMerge) {
+      try {
+        if (!isMerge && files.length === 1) {
+          const f = files[0];
+          const low = (f.name || '').toLowerCase();
+          const isPdf = f.type === 'application/pdf' || low.endsWith('.pdf');
+          if (isPdf) {
+            const u8 = new Uint8Array(await f.arrayBuffer());
+            portalLastPdf = { name: f.name, bytes: u8.slice(), text: '', pages: 1 };
+            studioState.undoStack = [];
+            await loadPdfBytesIntoStudio(u8, f.name);
+            return;
+          }
+          const dUrl = await compressImageToDataUrl(f);
+          portalLastImg = { name: f.name, dataUrl: dUrl };
+          studioState.undoStack = [];
+          await loadImageDataUrlIntoStudio(dUrl, f.name);
+          return;
+        }
+
+        // Multi-file or Merge into active document -> build/append multi-page PDF via pdf-lib!
+        const { PDFDocument } = await getPdfLibMod();
+        let pdfDoc;
+        if (isMerge && studioState.kind === 'pdf' && studioState.pdfBytes) {
+          pushStudioSnapshot();
+          const baked = await bakeAnnotationsIntoPdfBytes();
+          pdfDoc = await PDFDocument.load(baked || studioState.pdfBytes);
+        } else if (isMerge && studioState.kind === 'image' && studioState.imageUrl) {
+          pushStudioSnapshot();
+          const compUrl = getCompositeStudioCanvas().toDataURL('image/jpeg', 0.9);
+          const firstBytes = await imageDataUrlToPdfBytes(compUrl);
+          pdfDoc = await PDFDocument.load(firstBytes);
+        } else {
+          pdfDoc = await PDFDocument.create();
+        }
+
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          const low = (f.name || '').toLowerCase();
+          if (f.type === 'application/pdf' || low.endsWith('.pdf')) {
+            const srcDoc = await PDFDocument.load(new Uint8Array(await f.arrayBuffer()));
+            const copied = await pdfDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+            copied.forEach((p) => pdfDoc.addPage(p));
+          } else {
+            const imgUrl = await compressImageToDataUrl(f);
+            const imgBytes = dataUrlToUint8(imgUrl);
+            const emb = imgUrl.startsWith('data:image/png') ? await pdfDoc.embedPng(imgBytes) : await pdfDoc.embedJpg(imgBytes);
+            const pg = pdfDoc.addPage([emb.width, emb.height]);
+            pg.drawImage(emb, { x: 0, y: 0, width: emb.width, height: emb.height });
+          }
+        }
+        const mergedBytes = await pdfDoc.save();
+        const mergedName = isMerge ? studioState.fileName.replace(/[.](jpg|jpeg|png)$/i, '.pdf') : ((files[0].name || 'merged').replace(/[.][^.]+$/, '') + '-merged.pdf');
+        await loadPdfBytesIntoStudio(mergedBytes, mergedName);
+      } catch (e) {
+        showToast('Could not open file: ' + e.message);
+      }
+    }
+
+    async function studioChangePage(delta) {
+      if (studioState.kind !== 'pdf') return;
+      const next = studioState.pageIndex + delta;
+      if (next < 0 || next >= studioState.pageCount) return;
+      studioState.pageIndex = next;
+      await renderStudioCurrentPage();
+    }
+
+    function studioUndo() {
+      const list = getPageAnns(studioState.pageIndex);
+      if (list.length > 0) {
+        list.pop();
+        redrawStudioOverlay();
+        return;
+      }
+      if (studioState.undoStack.length > 0) {
+        const snap = studioState.undoStack.pop();
+        if (snap.kind === 'pdf' && snap.pdfBytes) {
+          loadPdfBytesIntoStudio(snap.pdfBytes, snap.fileName).then(() => {
+            studioState.annotations = snap.annotations || {};
+            studioState.pageIndex = Math.min(snap.pageIndex || 0, studioState.pageCount - 1);
+            renderStudioCurrentPage();
+          });
+        } else if (snap.kind === 'image' && snap.imageUrl) {
+          loadImageDataUrlIntoStudio(snap.imageUrl, snap.fileName).then(() => {
+            studioState.annotations = snap.annotations || {};
+            renderStudioCurrentPage();
+          });
+        }
+        showToast('Restored previous version.');
+        return;
+      }
+      showToast('Nothing to undo.');
+    }
+
+    function studioClearPageEdits() {
+      studioState.annotations[studioState.pageIndex] = [];
+      redrawStudioOverlay();
+      showToast('Cleared overlays on this page.');
+    }
+
+    async function studioRotateCurrentPage() {
+      if (studioState.kind === 'image' && studioState.imageUrl) {
+        pushStudioSnapshot();
+        const src = getCompositeStudioCanvas();
+        const rot = document.createElement('canvas');
+        rot.width = src.height;
+        rot.height = src.width;
+        const rctx = rot.getContext('2d');
+        if (rctx) {
+          rctx.translate(rot.width / 2, rot.height / 2);
+          rctx.rotate(Math.PI / 2);
+          rctx.drawImage(src, -src.width / 2, -src.height / 2);
+          await loadImageDataUrlIntoStudio(rot.toDataURL('image/jpeg', 0.92), studioState.fileName);
+        }
+        return;
+      }
+      if (studioState.kind !== 'pdf' || !studioState.pdfBytes) return;
+      pushStudioSnapshot();
+      const baked = await bakeAnnotationsIntoPdfBytes();
+      const { PDFDocument, degrees } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(baked || studioState.pdfBytes);
+      const pg = pdfDoc.getPages()[studioState.pageIndex];
+      pg.setRotation(degrees(((pg.getRotation().angle || 0) + 90) % 360));
+      const curIdx = studioState.pageIndex;
+      await loadPdfBytesIntoStudio(await pdfDoc.save(), studioState.fileName);
+      studioState.pageIndex = curIdx;
+      await renderStudioCurrentPage();
+    }
+
+    async function studioDeleteCurrentPage() {
+      if (studioState.kind !== 'pdf' || !studioState.pdfBytes) {
+        showToast('Delete page applies to multi-page PDFs.');
+        return;
+      }
+      if (studioState.pageCount <= 1) {
+        showToast('Cannot delete the only page in this PDF.');
+        return;
+      }
+      pushStudioSnapshot();
+      const baked = await bakeAnnotationsIntoPdfBytes();
+      const { PDFDocument } = await getPdfLibMod();
+      const pdfDoc = await PDFDocument.load(baked || studioState.pdfBytes);
+      pdfDoc.removePage(studioState.pageIndex);
+      const nextIdx = Math.max(0, Math.min(studioState.pageIndex, pdfDoc.getPageCount() - 1));
+      await loadPdfBytesIntoStudio(await pdfDoc.save(), studioState.fileName);
+      studioState.pageIndex = nextIdx;
+      await renderStudioCurrentPage();
+      showToast('Page deleted.');
+    }
+
+    async function runStudioAiTransform() {
+      const inp = document.getElementById('studioAiInput');
+      const btn = document.getElementById('btnStudioAiRun');
+      const prompt = String(inp ? inp.value : '').trim();
+      if (!prompt) { showToast('Type how you want AI to edit or generate first.'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI Working…'; }
+      try {
+        if (studioState.kind === 'pdf' && studioState.pdfBytes) {
+          pushStudioSnapshot();
+          const ext = await extractPdfBytesInBrowser(studioState.pdfBytes.slice());
+          const chatRes = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messages: [
+                {
+                  role: 'user',
+                  content:
+                    '[Attached PDF: ' + studioState.fileName + ']' + P_NL +
+                    (ext.text || '[Scanned PDF]') + P_NL + P_NL +
+                    'Apply this exact edit to the document and output ONLY the complete, clean revised document text with # Headings and paragraphs (no commentary or external software instructions): ' + prompt,
+                },
+              ],
+              web_search: false,
+              ai_provider: 'cf_llama33',
+              image_data_url: ext.kind === 'image' ? ext.dataUrl : '',
+            }),
+          });
+          const chatData = await chatRes.json();
+          if (!chatRes.ok || !chatData.ok) throw new Error(chatData.error || 'AI PDF edit failed');
+          const newPdfBytes = await buildCleanPdfFromMarkdown(chatData.answer || '', studioState.fileName.replace(/[.]pdf$/i, '') + ' (AI Edited)');
+          await loadPdfBytesIntoStudio(newPdfBytes, studioState.fileName.replace(/[.]pdf$/i, '') + '-edited.pdf');
+          showToast('AI edited PDF ready! Tap Download PDF below.');
+        } else {
+          // Image edit (when image loaded) OR fresh Image generation!
+          if (studioState.kind === 'image') pushStudioSnapshot();
+          const curImgUrl = studioState.kind === 'image' ? getCompositeStudioCanvas().toDataURL('image/jpeg', 0.88) : '';
+          const imgRes = await fetch('/api/ai/image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt, image_data_url: curImgUrl }),
+          });
+          const imgData = await imgRes.json();
+          if (!imgRes.ok || !imgData.ok) throw new Error(imgData.error || 'AI Image edit failed');
+          await loadImageDataUrlIntoStudio(imgData.image_data_url, 'jn-ai-studio.jpg');
+          showToast('AI image ready! Annotate or download below.');
+        }
+      } catch (e) {
+        showToast('AI error: ' + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ Apply AI Edit'; }
+      }
+    }
+
+    async function studioExportPdf(preferShare) {
+      if (studioState.kind === 'none') { showToast('Open a PDF or Image first.'); return; }
+      try {
+        if (studioState.kind === 'pdf' && studioState.pdfBytes) {
+          const finalBytes = await bakeAnnotationsIntoPdfBytes();
+          const outName = studioState.fileName.replace(/[.]pdf$/i, '') + '-edited.pdf';
+          await downloadOrShareBytes(finalBytes, outName, 'application/pdf', Boolean(preferShare));
+        } else if (studioState.kind === 'image') {
+          const compUrl = getCompositeStudioCanvas().toDataURL('image/jpeg', 0.92);
+          const pdfBytes = await imageDataUrlToPdfBytes(compUrl);
+          const outName = studioState.fileName.replace(/[.][^.]+$/, '') + '.pdf';
+          await downloadOrShareBytes(pdfBytes, outName, 'application/pdf', Boolean(preferShare));
+        }
+      } catch (e) {
+        showToast('Export failed: ' + e.message);
+      }
+    }
+
+    async function studioExportPng(preferShare) {
+      if (studioState.kind === 'none') { showToast('Open a PDF or Image first.'); return; }
+      const compUrl = getCompositeStudioCanvas().toDataURL('image/png');
+      const outName = studioState.fileName.replace(/[.][^.]+$/, '') + '-edited.png';
+      await downloadOrShareBytes(dataUrlToUint8(compUrl), outName, 'image/png', Boolean(preferShare));
+    }
+
+    async function studioShareCurrent() {
+      if (studioState.kind === 'image') {
+        await studioExportPng(true);
+      } else {
+        await studioExportPdf(true);
+      }
+    }
+
     if (isMobileViewport()) {
       switchPortalTab('mobile');
     } else {
@@ -5734,8 +7061,9 @@ self.addEventListener('fetch', (event) => {
       const currentYear = nowDate.getUTCFullYear();
       const todayHuman = nowDate.toUTCString();
       const sysPrompt =
-        "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, Excel, news, and general assistant built into ai.jeannevesit.com.\n" +
+        "You are JN AI, a helpful defensive cybersecurity, PC/Mac troubleshooting, document & PDF editing, Excel, news, and general assistant built into ai.jeannevesit.com.\n" +
         `CRITICAL REAL-TIME CLOCK: Today's exact current date is ${today} (${todayHuman}), and the current year is ${currentYear}. ALWAYS trust this real-time server clock over your older training cutoff — NEVER claim the current year is 2023 or 2024 or that you do not know today's date.\n` +
+        "BUILT-IN PDF & DOCUMENT EDITOR: This application automatically compiles your response into a real downloadable .pdf file using its built-in PDF-Lib engine whenever the user uploads a PDF/document or asks to edit, rewrite, translate, fill, or generate a PDF. NEVER tell the user that you cannot edit or generate PDF files, and NEVER tell them to use external tools like Adobe Acrobat, Word, or Smallpdf! Instead, directly output the complete, revised, ready-to-download document content cleanly structured with # Headings and clear paragraphs/bullets.\n" +
         "When Live Web Search Results are provided below, treat them as authoritative real-time information from today, summarize the key facts clearly, and mention sources/dates naturally. Reply in the same language the user writes in. Be clear, accurate, concise, and strictly defensive." +
         webInfo.context;
 
@@ -5899,6 +7227,47 @@ self.addEventListener('fetch', (event) => {
         });
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "AI chat failed" }, 502);
+      }
+    }
+
+    if (url.pathname === "/api/ai/image" && request.method === "POST") {
+      if (!env.AI) {
+        return jsonResponse({ error: "Cloudflare Workers AI binding is not enabled on this portal." }, 503);
+      }
+      let body: { prompt?: string; image_data_url?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return jsonResponse({ error: "Invalid JSON payload" }, 400);
+      }
+      const prompt = String(body.prompt ?? "").trim();
+      const imageDataUrl = String(body.image_data_url ?? "").trim();
+      if (prompt.length < 2) {
+        return jsonResponse({ error: "Please describe what to generate or how to edit the image." }, 400);
+      }
+      const rl = checkAndRecordRateLimit(sid, "chat", true);
+      if (!rl.allowed) {
+        return jsonResponse(
+          {
+            error: `Free hourly quota reached (${rl.limit} msgs/hr). Please wait ${Math.ceil(rl.retryAfterSec / 60)} min.`,
+            retry_after_sec: rl.retryAfterSec,
+          },
+          429,
+        );
+      }
+      try {
+        const res = await runCloudflareImageAI(env.AI, prompt, imageDataUrl);
+        return jsonResponse({
+          ok: true,
+          model: res.model,
+          image_data_url: res.imageDataUrl,
+          prompt_used: res.promptUsed,
+          remaining: rl.remaining,
+          limit: rl.limit,
+          pro_remaining: rl.proRemaining,
+        });
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Image generation/editing failed" }, 502);
       }
     }
 
