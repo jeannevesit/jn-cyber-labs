@@ -862,7 +862,7 @@ function securityHeaders(contentType = "text/html; charset=utf-8", allowInlineSc
   headers.set(
     "Content-Security-Policy",
     allowInlineScript
-      ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob:; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; form-action 'self'; frame-ancestors 'none';"
+      ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://esm.run https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com; form-action 'self'; frame-ancestors 'none';"
       : "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; form-action 'self'; frame-ancestors 'none';",
   );
   return headers;
@@ -2526,7 +2526,7 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
                 <option value="cf_llama31">Meta Llama 3.1 8B Fast (Free · Ultra-Fast)</option>
               </optgroup>
               <optgroup label="✈️ Offline / Airplane Mode (On-Device WebGPU)">
-                <option value="local_webgpu">✈️ On-Device Offline AI (Llama 3.2 1B · Works Without Wi-Fi)</option>
+                <option value="local_webgpu">✈️ On-Device Offline AI (Smart 3B · Works Without Wi-Fi)</option>
               </optgroup>
               <optgroup label="Your Own API Key (Unlimited)">
                 <option value="gemini">Google Gemini 2.5 Flash (Your Key + Google Search)</option>
@@ -2538,9 +2538,18 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
               <input type="checkbox" id="portalWebSearch" checked /> 🌐 Live News &amp; Web
             </label>
           </div>
-          <div class="row" style="justify-content:space-between; gap:8px; padding:7px 9px; border-radius:9px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.22);">
-            <div style="font-size:12px; color:#CBD5E1;" id="offlineAiStatusText">✈️ <strong>Airplane Mode AI:</strong> Download once on Wi-Fi (~750 MB) to chat with zero internet.</div>
-            <button class="btn sec sm" type="button" id="btnDownloadOfflineAi" onclick="initOfflineAiModel()">⬇️ Download Offline AI</button>
+          <div style="display:flex; flex-direction:column; gap:7px; padding:8px 10px; border-radius:9px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.22);">
+            <div style="font-size:12px; color:#CBD5E1;" id="offlineAiStatusText">✈️ <strong>Airplane Mode AI:</strong> Pick a smart offline model and download once on Wi-Fi.</div>
+            <div class="row" style="gap:6px;">
+              <select id="offlineModelSelect" class="inp" style="flex:1; min-width:180px; padding:6px 9px; font-size:12px;" onchange="onOfflineModelChange()">
+                <option value="Qwen2.5-3B-Instruct-q4f16_1-MLC">★ Qwen 2.5 3B Smart (~1.8 GB · Best PT/EN &amp; Reasoning)</option>
+                <option value="Llama-3.2-3B-Instruct-q4f16_1-MLC">Meta Llama 3.2 3B (~1.9 GB · Strong General)</option>
+                <option value="Phi-3.5-mini-instruct-q4f16_1-MLC-1k">Microsoft Phi-3.5 Mini 3.8B (~2.1 GB · Deep Reasoning)</option>
+                <option value="gemma-2-2b-it-q4f16_1-MLC-1k">Google Gemma 2 2B (~1.4 GB · Balanced)</option>
+                <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 1B Light (~750 MB · Older Phones)</option>
+              </select>
+              <button class="btn sec sm" type="button" id="btnDownloadOfflineAi" onclick="initOfflineAiModel()">⬇️ Download</button>
+            </div>
           </div>
           <div class="row" style="gap:8px;">
             <input id="portalByokKey" class="inp" type="password" placeholder="Optional: Gemini, OpenAI, or Claude API key" style="padding:7px 10px; font-size:12.5px;" />
@@ -2592,9 +2601,9 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
             <textarea id="portalChatInput" rows="1" placeholder="Ask anything, paste errors, or tap 📷 / 🎙️…"></textarea>
             <div class="ai-composer-bar">
               <div class="ai-tool-group">
-                <input type="file" id="portalChatFile" accept="image/*,.txt,.log,.csv,.json,.md" style="display:none;" />
+                <input type="file" id="portalChatFile" style="display:none;" />
                 <input type="file" id="portalScamCamera" accept="image/*" capture="environment" style="display:none;" />
-                <button class="ai-icon-btn" type="button" onclick="document.getElementById('portalChatFile').click()" title="Attach Image or Log">📎 <span class="ai-icon-label">Attach</span></button>
+                <button class="ai-icon-btn" type="button" onclick="document.getElementById('portalChatFile').click()" title="Attach PDF, Word, CSV, Code, Log or Image">📎 <span class="ai-icon-label">File / PDF</span></button>
                 <button class="ai-icon-btn" type="button" onclick="document.getElementById('portalScamCamera').click()" title="Scam / Photo Camera">📷 <span class="ai-icon-label">Photo</span></button>
                 <button class="ai-icon-btn" type="button" id="btnVoiceMic" onclick="toggleVoiceInput()" title="Voice Input">🎙️ <span class="ai-icon-label">Voice</span></button>
               </div>
@@ -3596,32 +3605,134 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       if (inp) inp.value = '';
     }
 
-    function handlePortalFile(file) {
+    async function extractPdfInBrowser(file) {
+      const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
+      try {
+        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+      } catch {}
+      const buf = await file.arrayBuffer();
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+      const totalPages = doc.numPages || 1;
+      const maxPages = Math.min(totalPages, 15);
+      let combined = '';
+      for (let p = 1; p <= maxPages; p++) {
+        const page = await doc.getPage(p);
+        const content = await page.getTextContent();
+        const pageTxt = (content.items || []).map((it) => it.str || '').join(' ').trim();
+        if (pageTxt) combined += '[Page ' + p + ']' + P_NL + pageTxt + P_NL + P_NL;
+        if (combined.length >= 14000) break;
+      }
+      if (combined.trim().length >= 25) {
+        return { kind: 'text', text: combined.slice(0, 14000), pages: totalPages };
+      }
+      // Scanned image-only PDF fallback: render Page 1 to JPEG for Vision AI!
+      const p1 = await doc.getPage(1);
+      const vp = p1.getViewport({ scale: 1.5 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(vp.width, 1400);
+      canvas.height = Math.min(vp.height, 1800);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        await p1.render({ canvasContext: ctx, viewport: vp }).promise;
+        return { kind: 'image', dataUrl: canvas.toDataURL('image/jpeg', 0.84), pages: totalPages };
+      }
+      return { kind: 'text', text: '[Empty or unreadable PDF]', pages: totalPages };
+    }
+
+    async function extractDocxTextInBrowser(file) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const view = new DataView(buf.buffer);
+      let pos = 0;
+      const td = new TextDecoder('utf-8');
+      while (pos + 30 < buf.length) {
+        if (view.getUint32(pos, true) !== 0x04034b50) break;
+        const method = view.getUint16(pos + 8, true);
+        const compSize = view.getUint32(pos + 18, true);
+        const nameLen = view.getUint16(pos + 26, true);
+        const extraLen = view.getUint16(pos + 28, true);
+        const name = td.decode(buf.subarray(pos + 30, pos + 30 + nameLen));
+        const dataStart = pos + 30 + nameLen + extraLen;
+        if (name === 'word/document.xml' && compSize > 0 && dataStart + compSize <= buf.length) {
+          const rawSlice = buf.subarray(dataStart, dataStart + compSize);
+          let xmlStr = '';
+          if (method === 0) {
+            xmlStr = td.decode(rawSlice);
+          } else if (method === 8 && typeof DecompressionStream === 'function') {
+            const ds = new DecompressionStream('deflate-raw');
+            const ab = await new Response(new Blob([rawSlice]).stream().pipeThrough(ds)).arrayBuffer();
+            xmlStr = td.decode(ab);
+          }
+          if (xmlStr) {
+            return xmlStr.replace(/<w:p[^>]*>/g, P_NL).replace(/<[^>]+>/g, ' ').replace(/  +/g, ' ').trim().slice(0, 14000);
+          }
+        }
+        if (compSize === 0) break;
+        pos = dataStart + compSize;
+      }
+      return '';
+    }
+
+    async function handlePortalFile(file) {
       if (!file) return;
-      if (file.size > 6 * 1024 * 1024) { showToast('Max attachment size is 6 MB.'); return; }
+      if (file.size > 15 * 1024 * 1024) { showToast('Max attachment size is 15 MB.'); return; }
       const prev = document.getElementById('portalAttachPreview');
-      if (file.type && file.type.startsWith('image/')) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          portalPendingImg = { name: file.name || 'screenshot.png', dataUrl: String(reader.result) };
+      const fname = file.name || 'attachment';
+      const lower = fname.toLowerCase();
+      const isImg = (file.type && file.type.startsWith('image/')) || lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp') || lower.endsWith('.gif');
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isDocx = lower.endsWith('.docx');
+
+      if (prev) {
+        prev.style.display = 'block';
+        prev.innerHTML = '<span class="pill low">⏳ Reading ' + esc(fname) + '…</span>';
+      }
+
+      try {
+        if (isImg) {
+          const dataUrl = await compressImageToDataUrl(file);
+          portalPendingImg = { name: fname, dataUrl };
           portalPendingTextFile = null;
           if (prev) {
-            prev.style.display = 'block';
-            prev.innerHTML = '<span class="pill online">🖼️ ' + esc(portalPendingImg.name) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+            prev.innerHTML = '<span class="pill online">🖼️ ' + esc(fname) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
           }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        const reader = new FileReader();
-        reader.onload = () => {
-          portalPendingTextFile = { name: file.name || 'file.txt', text: String(reader.result).slice(0, 6000) };
+          return;
+        }
+        if (isPdf) {
+          const pdfRes = await extractPdfInBrowser(file);
+          if (pdfRes.kind === 'image') {
+            portalPendingImg = { name: fname + ' (Page 1)', dataUrl: pdfRes.dataUrl };
+            portalPendingTextFile = null;
+            if (prev) {
+              prev.innerHTML = '<span class="pill online">📕 ' + esc(fname) + ' (Scanned PDF → Vision AI) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+            }
+          } else {
+            portalPendingTextFile = { name: fname + ' (' + pdfRes.pages + 'p PDF)', text: pdfRes.text };
+            portalPendingImg = null;
+            if (prev) {
+              prev.innerHTML = '<span class="pill online">📕 ' + esc(fname) + ' (' + pdfRes.pages + 'p · ' + pdfRes.text.length + ' chars) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+            }
+          }
+          return;
+        }
+        if (isDocx) {
+          const docTxt = await extractDocxTextInBrowser(file);
+          if (!docTxt) throw new Error('Could not extract text from Word file');
+          portalPendingTextFile = { name: fname, text: docTxt };
           portalPendingImg = null;
           if (prev) {
-            prev.style.display = 'block';
-            prev.innerHTML = '<span class="pill online">📄 ' + esc(portalPendingTextFile.name) + ' <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+            prev.innerHTML = '<span class="pill online">📘 ' + esc(fname) + ' (' + docTxt.length + ' chars) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
           }
-        };
-        reader.readAsText(file);
+          return;
+        }
+        const txt = await file.text();
+        portalPendingTextFile = { name: fname, text: String(txt || '').slice(0, 14000) };
+        portalPendingImg = null;
+        if (prev) {
+          prev.innerHTML = '<span class="pill online">📄 ' + esc(fname) + ' (' + portalPendingTextFile.text.length + ' chars) <button type="button" onclick="clearPortalAttachment()" style="background:none;border:none;color:#F87171;cursor:pointer;font-weight:800;margin-left:4px;">✕</button></span>';
+        }
+      } catch (e) {
+        clearPortalAttachment();
+        showToast('Could not read file: ' + (e.message || 'Unsupported format'));
       }
     }
 
@@ -3757,7 +3868,8 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       try {
         if (useOfflineLocal) {
           const localReply = await runOnDeviceOfflineAi(userPrompt);
-          aEl.innerHTML = '<div class="ai-meta"><span>✈️ ON-DEVICE OFFLINE AI (LLAMA 3.2 1B · WEBGPU)</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(localReply);
+          const offLbl = OFFLINE_MODEL_LABELS[offlineAiLoadedModel] || 'Offline AI';
+          aEl.innerHTML = '<div class="ai-meta"><span>✈️ ' + esc(offLbl.toUpperCase()) + ' (OFFLINE WEBGPU)</span><button class="chip-mini" type="button">📋 Copy</button></div>' + renderPortalMd(localReply);
           const cpBtn = aEl.querySelector('button');
           if (cpBtn) cpBtn.addEventListener('click', () => { navigator.clipboard?.writeText(localReply).then(() => showToast('Reply copied!')); });
           portalChatHistory.push({ role: 'user', content: userPrompt });
@@ -3834,22 +3946,55 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     window.addEventListener('offline', syncOfflineIndicator);
     syncOfflineIndicator();
 
-    const OFFLINE_MODEL_ID = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+    const DEFAULT_OFFLINE_MODEL = 'Qwen2.5-3B-Instruct-q4f16_1-MLC';
+    const OFFLINE_MODEL_LABELS = {
+      'Qwen2.5-3B-Instruct-q4f16_1-MLC': 'Qwen 2.5 3B Smart',
+      'Llama-3.2-3B-Instruct-q4f16_1-MLC': 'Llama 3.2 3B',
+      'Phi-3.5-mini-instruct-q4f16_1-MLC-1k': 'Phi-3.5 Mini 3.8B',
+      'gemma-2-2b-it-q4f16_1-MLC-1k': 'Gemma 2 2B',
+      'Llama-3.2-1B-Instruct-q4f16_1-MLC': 'Llama 3.2 1B Light',
+    };
     let offlineAiEngine = null;
+    let offlineAiLoadedModel = '';
     let offlineAiLoading = false;
 
-    if (localStorage.getItem('jn_offline_ai_ready') === '1') {
+    function getSelectedOfflineModelId() {
+      const sel = document.getElementById('offlineModelSelect');
+      return (sel && sel.value) || localStorage.getItem('jn_offline_model_id') || DEFAULT_OFFLINE_MODEL;
+    }
+
+    (function restoreOfflineModelUi() {
+      const savedId = localStorage.getItem('jn_offline_model_id');
+      const sel = document.getElementById('offlineModelSelect');
+      if (sel && savedId && OFFLINE_MODEL_LABELS[savedId]) sel.value = savedId;
+      if (localStorage.getItem('jn_offline_ai_ready') === '1') {
+        const lbl = OFFLINE_MODEL_LABELS[getSelectedOfflineModelId()] || 'Offline AI';
+        const st = document.getElementById('offlineAiStatusText');
+        const bt = document.getElementById('btnDownloadOfflineAi');
+        if (st) st.innerHTML = '✅ <strong>' + esc(lbl) + ' Saved Offline:</strong> Ready for Airplane Mode.';
+        if (bt) bt.textContent = '✓ Load';
+      }
+    })();
+
+    function onOfflineModelChange() {
+      const id = getSelectedOfflineModelId();
+      const lbl = OFFLINE_MODEL_LABELS[id] || id;
       const st = document.getElementById('offlineAiStatusText');
       const bt = document.getElementById('btnDownloadOfflineAi');
-      if (st) st.innerHTML = '✅ <strong>Airplane Mode AI Downloaded:</strong> Ready to chat even with Wi-Fi &amp; cellular OFF.';
-      if (bt) bt.textContent = '✓ Load Offline AI';
+      if (offlineAiLoadedModel !== id) {
+        offlineAiEngine = null;
+        if (st) st.innerHTML = '✈️ <strong>Selected: ' + esc(lbl) + '</strong> — tap Download once on Wi-Fi to save offline.';
+        if (bt) bt.textContent = '⬇️ Download';
+      }
     }
 
     async function initOfflineAiModel() {
+      const modelId = getSelectedOfflineModelId();
+      const lbl = OFFLINE_MODEL_LABELS[modelId] || modelId;
       const st = document.getElementById('offlineAiStatusText');
       const bt = document.getElementById('btnDownloadOfflineAi');
-      if (offlineAiEngine) {
-        showToast('Offline AI is loaded and ready for Airplane Mode!');
+      if (offlineAiEngine && offlineAiLoadedModel === modelId) {
+        showToast(lbl + ' is already loaded and ready for Airplane Mode!');
         return offlineAiEngine;
       }
       if (offlineAiLoading) {
@@ -3857,34 +4002,38 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
         return null;
       }
       if (!navigator.gpu) {
-        const msg = '⚠️ Your browser/device does not have WebGPU enabled. On iPhone, use iOS 26+ Safari or Chrome on a modern device (iPhone 15/16/17 or Android Chrome).';
+        const msg = '⚠️ Your browser/device does not have WebGPU enabled. On iPhone, use iOS 26+ Safari or Chrome on a modern device.';
         if (st) st.innerHTML = msg;
         showToast('WebGPU not supported on this device/browser.');
         throw new Error('WebGPU is required for on-device Offline AI on this device.');
       }
       offlineAiLoading = true;
       if (bt) { bt.disabled = true; bt.textContent = '⏳ Loading…'; }
-      if (st) st.innerHTML = '⏳ Connecting to WebGPU runtime &amp; checking cached model…';
+      if (st) st.innerHTML = '⏳ Loading <strong>' + esc(lbl) + '</strong> on WebGPU…';
       try {
         const webllm = await import('https://esm.run/@mlc-ai/web-llm');
-        offlineAiEngine = await webllm.CreateMLCEngine(OFFLINE_MODEL_ID, {
+        offlineAiEngine = await webllm.CreateMLCEngine(modelId, {
           initProgressCallback: (report) => {
             const pct = typeof report?.progress === 'number' ? Math.round(report.progress * 100) : 0;
             const txt = report?.text || ('Loading ' + pct + '%');
-            if (st) st.innerHTML = '⬇️ <strong>Offline AI (' + pct + '%):</strong> ' + esc(txt.slice(0, 90));
+            if (st) st.innerHTML = '⬇️ <strong>' + esc(lbl) + ' (' + pct + '%):</strong> ' + esc(txt.slice(0, 85));
             if (bt) bt.textContent = pct < 100 ? ('⬇️ ' + pct + '%') : '✓ Ready';
           },
         });
-        try { localStorage.setItem('jn_offline_ai_ready', '1'); } catch {}
-        if (st) st.innerHTML = '✅ <strong>Airplane Mode AI Ready!</strong> Works 100% offline with zero Wi-Fi or 5G.';
-        if (bt) { bt.disabled = false; bt.textContent = '✅ Ready Offline'; }
+        offlineAiLoadedModel = modelId;
+        try {
+          localStorage.setItem('jn_offline_ai_ready', '1');
+          localStorage.setItem('jn_offline_model_id', modelId);
+        } catch {}
+        if (st) st.innerHTML = '✅ <strong>' + esc(lbl) + ' Ready!</strong> Works 100% offline in Airplane Mode.';
+        if (bt) { bt.disabled = false; bt.textContent = '✅ Ready'; }
         const mp = document.getElementById('portalModelPill');
-        if (mp) mp.textContent = '✈️ Llama 3.2 1B (Offline)';
-        showToast('Offline AI ready! You can now chat in Airplane Mode.');
+        if (mp) mp.textContent = '✈️ ' + lbl;
+        showToast(lbl + ' ready! Works offline in Airplane Mode.');
         return offlineAiEngine;
       } catch (e) {
-        if (st) st.innerHTML = '⚠️ Could not load Offline AI: ' + esc(e.message || 'Unknown error');
-        if (bt) { bt.disabled = false; bt.textContent = '⬇️ Retry Download'; }
+        if (st) st.innerHTML = '⚠️ Could not load ' + esc(lbl) + ': ' + esc(e.message || 'Try a smaller model if phone RAM is low');
+        if (bt) { bt.disabled = false; bt.textContent = '⬇️ Retry'; }
         throw e;
       } finally {
         offlineAiLoading = false;
@@ -3892,9 +4041,10 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
     }
 
     async function runOnDeviceOfflineAi(promptText) {
-      if (!offlineAiEngine) {
+      const modelId = getSelectedOfflineModelId();
+      if (!offlineAiEngine || offlineAiLoadedModel !== modelId) {
         if (!navigator.onLine && localStorage.getItem('jn_offline_ai_ready') !== '1') {
-          throw new Error('✈️ You are offline (Airplane Mode). Reconnect to Wi-Fi once, tap ⚙️ → "⬇️ Download Offline AI", and you will be able to chat completely offline!');
+          throw new Error('✈️ You are offline (Airplane Mode). Reconnect to Wi-Fi once, tap ⚙️ → pick Qwen 2.5 3B → "⬇️ Download", and you can chat completely offline!');
         }
         await initOfflineAiModel();
       }
@@ -3903,14 +4053,14 @@ async function renderCommandCenterPage(env: Env, origin: string, session: { sid:
       }
       const todayIso = new Date().toISOString().slice(0, 10);
       const msgs = [
-        { role: 'system', content: 'You are JN AI running 100% offline on the user device in Airplane Mode. Today is ' + todayIso + '. Reply concisely in the same language the user writes in.' },
+        { role: 'system', content: 'You are JN AI, an intelligent, helpful cybersecurity, IT, document analysis, and general assistant running 100% offline on the user device in Airplane Mode. Today is ' + todayIso + '. Reply clearly, accurately, and naturally in the same language the user writes in.' },
         ...portalChatHistory.slice(-6),
         { role: 'user', content: promptText },
       ];
       const out = await offlineAiEngine.chat.completions.create({
         messages: msgs,
-        temperature: 0.6,
-        max_tokens: 600,
+        temperature: 0.5,
+        max_tokens: 900,
       });
       return out?.choices?.[0]?.message?.content?.trim() || 'No offline response generated.';
     }
