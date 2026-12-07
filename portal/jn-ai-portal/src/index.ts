@@ -4451,6 +4451,11 @@ export default {
       });
     }
 
+    if (url.pathname === "/privacy" && request.method === "GET") {
+      const pHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/><title>Privacy Policy — JN AI Security &amp; AI Hub</title><style>body{font-family:Inter,-apple-system,sans-serif;background:#070B09;color:#F8FAFC;max-width:760px;margin:0 auto;padding:36px 20px;line-height:1.65;}h1,h2{color:#34D399;margin:20px 0 8px;}p,li{color:#CBD5E1;font-size:15px;}a{color:#34D399;}</style></head><body><h1>Privacy Policy — JN AI Security &amp; AI Hub</h1><p>Effective Date: 2026 · Operator: JN Cyber Labs (<a href="https://ai.jeannevesit.com">ai.jeannevesit.com</a>)</p><h2>1. Guest Mode (Zero Data Stored)</h2><p>Visitors entering via Cloudflare Turnstile receive an isolated temporary browser session (2 hours). No personal profile, chat logs, or scan history are saved.</p><h2>2. Optional Google / Microsoft Sign-In</h2><p>If you choose to sign in with Google or Microsoft, we store only your display name, email address, and your recent text AI chat &amp; website scan summaries so they sync across your devices. You can permanently delete all stored data at any time with 1 click via <strong>My History → Wipe My Data</strong>.</p><h2>3. Sensitive Data Never Stored</h2><ul><li>Passwords checked in the Breach Checker are hashed locally in your browser (SHA-1 k-Anonymity); your password never leaves your device.</li><li>Photos/screenshots analyzed for scam detection are processed in memory and never stored on our servers.</li><li>Files inspected in the Virus &amp; File Scanner are analyzed locally inside your browser.</li></ul><p style="margin-top:28px;"><a href="/">← Back to JN AI</a></p></body></html>`;
+      return new Response(pHtml, { status: 200, headers: securityHeaders("text/html; charset=utf-8") });
+    }
+
     if (url.pathname === "/icon.svg" && request.method === "GET") {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
